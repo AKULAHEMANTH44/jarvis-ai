@@ -15,6 +15,7 @@ import { CustomGestureStudioPanel } from './CustomGestureStudioPanel';
 import { DesktopSuperpowersPanel } from './DesktopSuperpowersPanel';
 import { DevStudioPanel } from './DevStudioPanel';
 import { SystemHealthPanel } from './SystemHealthPanel';
+import { LocalBrainPanel } from './LocalBrainPanel';
 import { UniversalTaskCenterPanel } from './UniversalTaskCenterPanel';
 import { VoiceCommandDock } from './VoiceCommandDock';
 import { ErrorBoundary } from '../ErrorBoundary';
@@ -196,7 +197,11 @@ export const CommandCenterDashboard: React.FC<CommandCenterDashboardProps> = ({
           data-hud-scroll-target="Command Center"
           className="flex-1 overflow-y-auto p-3.5 bg-[#02060c] space-y-3.5 no-scrollbar scroll-smooth"
         >
-          {activeNav === 'UNIVERSAL_TASKS' ? (
+          {activeNav === 'AI_CORE' ? (
+            <ErrorBoundary name="Local AI Brain" onNavigateHome={() => setActiveNav('DASHBOARD')}>
+              <LocalBrainPanel onClose={() => setActiveNav('DASHBOARD')} />
+            </ErrorBoundary>
+          ) : activeNav === 'UNIVERSAL_TASKS' ? (
             <ErrorBoundary name="Universal Task Center" onNavigateHome={() => setActiveNav('DASHBOARD')}>
               <UniversalTaskCenterPanel onClose={() => setActiveNav('DASHBOARD')} />
             </ErrorBoundary>

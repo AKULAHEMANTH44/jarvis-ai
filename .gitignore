@@ -42,4 +42,7 @@ ai_backend/.venv/
 .venv/
 *.gguf
 !ai_backend/models/.gitkeep
+ai_backend/data/
+*.db-wal
+*.db-shm
 

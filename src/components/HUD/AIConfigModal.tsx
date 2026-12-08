@@ -231,46 +231,70 @@ export const AIConfigModal: React.FC<AIConfigModalProps> = ({ isOpen, onClose })
                     SERVER ORCHESTRATION MODE:
                   </label>
                   <span className="text-[9px] text-cyan-300">
-                    Active: <strong className="text-white">{config.backendMode || 'AUTO'}</strong>
+                    Active: <strong className="text-white">{config.backendMode || 'LOCAL_ONLY'}</strong>
                   </span>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                   <button
                     type="button"
-                    onClick={() => handleModeChange('AUTO')}
+                    onClick={() => handleModeChange('LOCAL_ONLY')}
                     className={`p-2 rounded border text-center flex flex-col items-center justify-center ${
-                      (config.backendMode || 'AUTO') === 'AUTO'
+                      (config.backendMode || 'LOCAL_ONLY') === 'LOCAL_ONLY'
+                        ? 'border-emerald-400 bg-emerald-950/60 text-white font-bold'
+                        : 'border-cyan-500/20 bg-black/40 text-cyan-400/70 hover:bg-cyan-950/30'
+                    }`}
+                  >
+                    <span className="font-orbitron text-[10px]">LOCAL ONLY</span>
+                    <span className="text-[8px] text-emerald-300 font-normal">Offline Default</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleModeChange('LOCAL_HYBRID')}
+                    className={`p-2 rounded border text-center flex flex-col items-center justify-center ${
+                      config.backendMode === 'LOCAL_HYBRID'
                         ? 'border-cyan-400 bg-cyan-950 text-white font-bold'
                         : 'border-cyan-500/20 bg-black/40 text-cyan-400/70 hover:bg-cyan-950/30'
                     }`}
                   >
-                    <span className="font-orbitron text-[10px]">AUTO DUAL</span>
-                    <span className="text-[8px] text-cyan-300 font-normal">Gemini &rarr; Groq</span>
+                    <span className="font-orbitron text-[10px]">LOCAL HYBRID</span>
+                    <span className="text-[8px] text-cyan-300 font-normal">Loopback LLM</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleModeChange('AUTO')}
+                    className={`p-2 rounded border text-center flex flex-col items-center justify-center ${
+                      config.backendMode === 'AUTO'
+                        ? 'border-amber-400 bg-amber-950/40 text-white font-bold'
+                        : 'border-zinc-700/40 bg-black/40 text-zinc-400 hover:bg-zinc-900/50'
+                    }`}
+                  >
+                    <span className="font-orbitron text-[10px]">AUTO</span>
+                    <span className="text-[8px] text-zinc-400 font-normal">Opt. Cloud</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleModeChange('GEMINI_ONLY')}
                     className={`p-2 rounded border text-center flex flex-col items-center justify-center ${
                       config.backendMode === 'GEMINI_ONLY'
-                        ? 'border-cyan-400 bg-cyan-950 text-white font-bold'
-                        : 'border-cyan-500/20 bg-black/40 text-cyan-400/70 hover:bg-cyan-950/30'
+                        ? 'border-amber-400 bg-amber-950/40 text-white font-bold'
+                        : 'border-zinc-700/40 bg-black/40 text-zinc-400 hover:bg-zinc-900/50'
                     }`}
                   >
-                    <span className="font-orbitron text-[10px]">GEMINI ONLY</span>
-                    <span className="text-[8px] text-cyan-300 font-normal">Primary Only</span>
+                    <span className="font-orbitron text-[10px]">GEMINI</span>
+                    <span className="text-[8px] text-zinc-400 font-normal">Opt. Cloud</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleModeChange('GROQ_ONLY')}
                     className={`p-2 rounded border text-center flex flex-col items-center justify-center ${
                       config.backendMode === 'GROQ_ONLY'
-                        ? 'border-cyan-400 bg-cyan-950 text-white font-bold'
-                        : 'border-cyan-500/20 bg-black/40 text-cyan-400/70 hover:bg-cyan-950/30'
+                        ? 'border-amber-400 bg-amber-950/40 text-white font-bold'
+                        : 'border-zinc-700/40 bg-black/40 text-zinc-400 hover:bg-zinc-900/50'
                     }`}
                   >
-                    <span className="font-orbitron text-[10px]">GROQ ONLY</span>
-                    <span className="text-[8px] text-cyan-300 font-normal">Ultra-Fast LLaMA</span>
+                    <span className="font-orbitron text-[10px]">GROQ</span>
+                    <span className="text-[8px] text-zinc-400 font-normal">Opt. Cloud</span>
                   </button>
                 </div>
 

@@ -4,14 +4,23 @@ import {
   LLMMode,
   PendingAttachment
 } from '../types/assistant';
+import { localBrainClient } from './localBrainClient';
 
 const AI_CONFIG_KEY = 'jarvis_ai_provider_config';
+const AI_CONFIG_SCHEMA_VERSION = 2;
+
+const LEGACY_CLOUD_MODES: ReadonlySet<string> = new Set(['AUTO', 'GEMINI_ONLY', 'GROQ_ONLY']);
+const LEGACY_CLOUD_PROVIDERS: ReadonlySet<string> = new Set(['GEMINI', 'GROQ', 'OPENAI', 'ANTHROPIC']);
+const LEGACY_MODEL_LABELS: ReadonlySet<string> = new Set([
+  'JARVIS Dual-Neural Core',
+  'JARVIS Local Core MK-7'
+]);
 
 export const DEFAULT_AI_CONFIG: AIProviderConfig = {
-  provider: 'BACKEND',
-  modelName: 'JARVIS Dual-Neural Core',
-  temperature: 0.7,
-  backendMode: 'AUTO'
+  provider: 'LOCAL_LLM',
+  modelName: 'No local GGUF model loaded',
+  temperature: 0.4,
+  backendMode: 'LOCAL_ONLY'
 };
 
 function isValidExternalEndpoint(url: string): boolean {
@@ -70,18 +79,54 @@ export class ContextualAIService {
       try {
         const saved = window.localStorage.getItem(AI_CONFIG_KEY);
         if (saved) {
-          const parsed = JSON.parse(saved) as Partial<AIProviderConfig>;
+          const parsed = JSON.parse(saved) as Partial<AIProviderConfig> & { configVersion?: number };
+          let mutated = false;
+
           // Scrub any legacy persisted key from localStorage immediately
           if ('apiKey' in parsed && parsed.apiKey) {
             delete parsed.apiKey;
-            window.localStorage.setItem(AI_CONFIG_KEY, JSON.stringify(parsed));
+            mutated = true;
           }
+
+          const temperature =
+            typeof parsed.temperature === 'number' ? parsed.temperature : DEFAULT_AI_CONFIG.temperature;
+
+          // One-time safe migration for pre-v2 browser storage that held stale cloud
+          // defaults (e.g. GROQ_ONLY, GEMINI_ONLY, AUTO, or JARVIS Dual-Neural Core).
+          const isLegacySchema = typeof parsed.configVersion !== 'number' || parsed.configVersion < AI_CONFIG_SCHEMA_VERSION;
+          if (isLegacySchema) {
+            const hasStaleMode = Boolean(parsed.backendMode && LEGACY_CLOUD_MODES.has(parsed.backendMode));
+            const hasStaleProvider = Boolean(parsed.provider && LEGACY_CLOUD_PROVIDERS.has(parsed.provider));
+            const hasLegacyLabel = Boolean(parsed.modelName && LEGACY_MODEL_LABELS.has(parsed.modelName));
+
+            const migrated: AIProviderConfig = {
+              provider: hasStaleProvider || parsed.provider === 'BACKEND' ? 'LOCAL_LLM' : (parsed.provider || DEFAULT_AI_CONFIG.provider),
+              modelName: hasLegacyLabel || hasStaleProvider ? DEFAULT_AI_CONFIG.modelName : (parsed.modelName || DEFAULT_AI_CONFIG.modelName),
+              customEndpoint: hasStaleProvider ? undefined : parsed.customEndpoint,
+              temperature,
+              backendMode: hasStaleMode ? 'LOCAL_ONLY' : (parsed.backendMode || 'LOCAL_ONLY')
+            };
+
+            window.localStorage.setItem(
+              AI_CONFIG_KEY,
+              JSON.stringify({ ...migrated, configVersion: AI_CONFIG_SCHEMA_VERSION })
+            );
+            return migrated;
+          }
+
+          if (mutated) {
+            window.localStorage.setItem(
+              AI_CONFIG_KEY,
+              JSON.stringify({ ...parsed, configVersion: AI_CONFIG_SCHEMA_VERSION })
+            );
+          }
+
           return {
             ...DEFAULT_AI_CONFIG,
             provider: parsed.provider || DEFAULT_AI_CONFIG.provider,
             modelName: parsed.modelName || DEFAULT_AI_CONFIG.modelName,
             customEndpoint: parsed.customEndpoint,
-            temperature: typeof parsed.temperature === 'number' ? parsed.temperature : DEFAULT_AI_CONFIG.temperature,
+            temperature,
             backendMode: parsed.backendMode || DEFAULT_AI_CONFIG.backendMode
           };
         }
@@ -90,6 +135,19 @@ export class ContextualAIService {
       }
     }
     return { ...DEFAULT_AI_CONFIG };
+  }
+
+  /** Safely reset obsolete cloud provider selections to local-only without removing unrelated data. */
+  public clearStaleProviderState(): AIProviderConfig {
+    this.volatileApiKey = '';
+    this.cachedBackendStatus = null;
+    this.saveConfig({
+      provider: 'LOCAL_LLM',
+      modelName: DEFAULT_AI_CONFIG.modelName,
+      customEndpoint: undefined,
+      backendMode: 'LOCAL_ONLY'
+    });
+    return this.getConfig();
   }
 
   public saveConfig(newConfig: Partial<AIProviderConfig>) {
@@ -112,8 +170,9 @@ export class ContextualAIService {
 
     if (typeof window !== 'undefined' && window.localStorage) {
       try {
-        // Persist only non-secret configuration fields
+        // Persist only non-secret configuration fields with schema version marker
         const safePersist = {
+          configVersion: AI_CONFIG_SCHEMA_VERSION,
           provider: this.config.provider,
           modelName: this.config.modelName,
           customEndpoint: this.config.customEndpoint,
@@ -342,6 +401,41 @@ export class ContextualAIService {
       return { ok: false, text: '', error: 'Request cancelled.', aborted: true, provider };
     }
 
+    // 1b. Local Python AI Brain (GGUF via llama.cpp on 127.0.0.1 — NEVER falls back to cloud)
+    if (provider === 'LOCAL_LLM' || options.mode === 'LOCAL_ONLY') {
+      const effectiveIsPythonBrain = provider === 'LOCAL_LLM';
+      if (effectiveIsPythonBrain) {
+        const lastUser = [...options.messages].reverse().find((m) => m.role === 'user');
+        const systemMsg = options.messages.find((m) => m.role === 'system');
+        const localRes = await localBrainClient.streamChat({
+          message: lastUser?.content || '',
+          systemPrompt: systemMsg?.content,
+          temperature: this.config.temperature,
+          signal: options.signal
+        });
+        if (!localRes.ok) {
+          return {
+            ok: false,
+            text: '',
+            error:
+              localRes.error ||
+              'LOCAL_MODEL_UNAVAILABLE: No local GGUF model is loaded or the Python AI backend is offline. Cloud fallback is disabled.',
+            aborted: localRes.aborted,
+            provider: 'LOCAL_LLM',
+            fallbackTriggered: false,
+            model: localRes.modelId
+          };
+        }
+        return {
+          ok: true,
+          text: localRes.text,
+          provider: 'LOCAL_LLM',
+          fallbackTriggered: false,
+          model: localRes.modelId || this.config.modelName
+        };
+      }
+    }
+
     const timeoutMs = options.timeoutMs ?? 25000;
     const timeoutController = new AbortController();
     let timedOut = false;
@@ -363,7 +457,7 @@ export class ContextualAIService {
         const mode: LLMMode =
           options.mode ||
           this.config.backendMode ||
-          (provider === 'GROQ' ? 'GROQ_ONLY' : provider === 'GEMINI' ? 'GEMINI_ONLY' : 'AUTO');
+          (provider === 'GROQ' ? 'GROQ_ONLY' : provider === 'GEMINI' ? 'GEMINI_ONLY' : 'LOCAL_ONLY');
 
         const serializedAttachments = serializeAttachments(options.attachments);
         const res = await fetch('/api/llm/chat', {
@@ -674,6 +768,34 @@ export class ContextualAIService {
       };
     }
 
+    if (provider === 'LOCAL_LLM') {
+      const lastUser = [...options.messages].reverse().find((m) => m.role === 'user');
+      const systemMsg = options.messages.find((m) => m.role === 'system');
+      const streamRes = await localBrainClient.streamChat({
+        message: lastUser?.content || '',
+        systemPrompt: systemMsg?.content,
+        temperature: this.config.temperature,
+        signal: options.signal,
+        onToken: (delta, accumulated) => {
+          options.onChunk?.(delta, accumulated, {
+            provider: 'LOCAL_LLM',
+            model: this.config.modelName,
+            fallbackTriggered: false
+          });
+        }
+      });
+      return {
+        ok: streamRes.ok,
+        text: streamRes.text,
+        error: streamRes.error,
+        aborted: streamRes.aborted,
+        provider: 'LOCAL_LLM',
+        model: streamRes.modelId || this.config.modelName,
+        fallbackTriggered: false,
+        streamed: streamRes.ok
+      };
+    }
+
     const isServerBacked =
       provider === 'BACKEND' ||
       ((provider === 'GEMINI' || provider === 'GROQ') && !this.volatileApiKey);
@@ -706,7 +828,7 @@ export class ContextualAIService {
       const mode: LLMMode =
         options.mode ||
         this.config.backendMode ||
-        (provider === 'GROQ' ? 'GROQ_ONLY' : provider === 'GEMINI' ? 'GEMINI_ONLY' : 'AUTO');
+        (provider === 'GROQ' ? 'GROQ_ONLY' : provider === 'GEMINI' ? 'GEMINI_ONLY' : 'LOCAL_ONLY');
 
       const serializedAttachments = serializeAttachments(options.attachments);
       const res = await fetch('/api/llm/chat/stream', {

@@ -23,3 +23,10 @@ python-pptx>=1.0.0,<2.0.0
 # Optional test dependencies (core tests also run with stdlib `python -m unittest`)
 httpx>=0.27.0,<1.0.0
 pytest>=8.0.0,<9.0.0
+
+# Optional Phase 14 Local Multimodal Dependencies (install manually — never auto-downloaded)
+# Speech-to-Text (CPU int8): faster-whisper>=1.0.0
+# Text-to-Speech (local): pyttsx3>=2.90  (or Piper CLI + .onnx voice in ai_backend/models/tts/)
+# OCR (local): pytesseract>=0.3.10 (requires Tesseract binary) OR rapidocr-onnxruntime>=1.3.0
+# Object detection (optional): onnxruntime>=1.18.0, pillow>=10.0.0
+

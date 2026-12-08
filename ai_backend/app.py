@@ -17,11 +17,23 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from . import __service_name__, __version__
+from .api import (
+    create_chat_router,
+    create_health_router,
+    create_memory_router,
+    create_model_router,
+    create_multimodal_router,
+    create_unified_router,
+)
 from .config import BackendConfig
+from .core.checkpoint_store import TaskCheckpointStore
+from .core.intelligence_orchestrator import IntelligenceOrchestrator
+from .core.memory_store import SupportingMemoryStore
 from .devices.routes import create_devices_router
 from .devices.task_engine import TaskExecutionEngine
 from .memory_monitor import get_memory_snapshot
 from .model_registry import ModelRegistry
+from .multimodal.coordinator import MultimodalCoordinator
 from .runtime.base import LocalAIBackendError
 from .schemas import ChatRequest, CreateConversationRequest, LoadModelRequest
 from .security import redact_secrets, verify_optional_bearer_token
@@ -51,6 +63,12 @@ def create_app(config: Optional[BackendConfig] = None) -> FastAPI:
         yield
         try:
             service.model_manager.unload_model()
+        except Exception:
+            pass
+        try:
+            mm = getattr(_app.state, "multimodal", None)
+            if mm is not None:
+                mm.privacy.temp_manager.cleanup_all()
         except Exception:
             pass
 
@@ -279,6 +297,29 @@ def create_app(config: Optional[BackendConfig] = None) -> FastAPI:
     task_engine = TaskExecutionEngine()
     app.state.task_engine = task_engine
     app.include_router(create_devices_router(task_engine, require_auth))
+
+    memory_db_path = cfg.models_dir.parent / "data" / "jarvis_memory.db"
+    checkpoint_db_path = cfg.models_dir.parent / "data" / "jarvis_checkpoints.db"
+    memory_store = SupportingMemoryStore(memory_db_path)
+    checkpoint_store = TaskCheckpointStore(checkpoint_db_path)
+    orchestrator = IntelligenceOrchestrator(
+        cfg,
+        model_manager=service.model_manager,
+        context_manager=service.context_manager,
+        task_engine=task_engine,
+        memory_store=memory_store,
+        checkpoint_store=checkpoint_store,
+    )
+    app.state.orchestrator = orchestrator
+    app.include_router(create_health_router(orchestrator, require_auth))
+    app.include_router(create_model_router(orchestrator, require_auth))
+    app.include_router(create_chat_router(orchestrator, require_auth))
+    app.include_router(create_unified_router(orchestrator, require_auth))
+    app.include_router(create_memory_router(orchestrator, require_auth))
+
+    multimodal = MultimodalCoordinator(orchestrator)
+    app.state.multimodal = multimodal
+    app.include_router(create_multimodal_router(multimodal, require_auth))
 
     return app
 

@@ -16,6 +16,7 @@ interface LeftVisionHUDProps {
   onUpdateCalibration: (cal: Partial<GestureCalibrationSettings>) => void;
   onResetCalibration?: () => void;
   onRecalibrateNeutral?: () => void;
+  onCaptureVisionFrame?: (dataUrl: string) => void;
   videoRef?: React.RefObject<HTMLVideoElement | null>;
 }
 
@@ -28,7 +29,8 @@ export const LeftVisionHUD: React.FC<LeftVisionHUDProps> = ({
   calibration,
   onUpdateCalibration,
   onResetCalibration,
-  onRecalibrateNeutral
+  onRecalibrateNeutral,
+  onCaptureVisionFrame
 }) => {
   const drawerVideoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -154,6 +156,35 @@ export const LeftVisionHUD: React.FC<LeftVisionHUDProps> = ({
             <div className="absolute bottom-2 left-2 z-10 flex items-center space-x-1.5 bg-black/70 px-2 py-0.5 rounded border border-cyan-500/30 font-mono text-[10px] text-cyan-300">
               <span className="w-2 h-2 rounded-full bg-amber-400" />
               <span>{gestureResult?.trackingLost ? 'REACQUIRING HAND...' : 'SEARCHING HANDS...'}</span>
+            </div>
+          )}
+
+          {isCameraActive && (
+            <div className="absolute top-2 right-2 z-20 flex items-center gap-1.5">
+              <span className="flex items-center space-x-1 bg-rose-950/85 px-1.5 py-0.5 rounded border border-rose-400/70 font-mono text-[9px] text-rose-200 font-bold">
+                <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse" />
+                <span>CAM LIVE</span>
+              </span>
+              {onCaptureVisionFrame && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const el = drawerVideoRef.current;
+                    if (!el || el.videoWidth === 0) return;
+                    const c = document.createElement('canvas');
+                    c.width = Math.min(1024, el.videoWidth);
+                    c.height = Math.max(1, Math.round(c.width * (el.videoHeight / el.videoWidth)));
+                    const ctx = c.getContext('2d');
+                    if (ctx) {
+                      ctx.drawImage(el, 0, 0, c.width, c.height);
+                      onCaptureVisionFrame(c.toDataURL('image/png'));
+                    }
+                  }}
+                  className="px-1.5 py-0.5 rounded bg-cyan-950/90 hover:bg-cyan-500/30 border border-cyan-400/70 font-mono text-[9px] text-cyan-100"
+                >
+                  SNAP
+                </button>
+              )}
             </div>
           )}
 

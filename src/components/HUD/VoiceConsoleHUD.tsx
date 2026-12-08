@@ -102,6 +102,23 @@ export const VoiceConsoleHUD: React.FC<VoiceConsoleHUDProps> = ({
             >
               {lifecycle}
             </span>
+            {(lifecycle === 'LISTENING' || lifecycle === 'SPEAKING' || lifecycle === 'PROCESSING') && (
+              <span className="flex items-end gap-0.5 h-3 px-0.5" aria-label="Voice activity waveform">
+                {[5, 11, 7, 12, 6].map((h, i) => (
+                  <span
+                    key={i}
+                    className={`w-0.5 rounded-full animate-pulse ${
+                      lifecycle === 'LISTENING'
+                        ? 'bg-emerald-400'
+                        : lifecycle === 'SPEAKING'
+                        ? 'bg-cyan-300'
+                        : 'bg-amber-400'
+                    }`}
+                    style={{ height: `${lifecycle === 'PROCESSING' ? 6 : h}px` }}
+                  />
+                ))}
+              </span>
+            )}
             {(isProcessing || (intelligenceStatus !== 'STANDBY' && intelligenceStatus !== 'LISTENING')) && (
               <span className="px-1.5 py-0.5 rounded border border-amber-400/50 bg-amber-950/40 text-amber-200 font-bold">
                 {intelligenceStatus}
