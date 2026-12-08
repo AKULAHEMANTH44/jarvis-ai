@@ -68,6 +68,7 @@ import {
   handleEscapeKeyState,
   shouldShowProjectedLabels
 } from './utils/hudState';
+import { scrollActiveHudPanels } from './utils/hudScroll';
 import { SpatialHistoryManager } from './utils/spatialHistory';
 import { WorkspaceSnapshot } from './three/SpatialObjectManager';
 import { X, Sparkles } from 'lucide-react';
@@ -861,6 +862,17 @@ export const App: React.FC = () => {
       appendMessage('JARVIS', `Switched holographic module to ${prevId.toUpperCase().replace('_', ' ')}.`, 'INFO');
     }
   }, [appendMessage, syncSpatialStates]);
+
+  const handleHudScrollThrough = useCallback(() => {
+    const result = scrollActiveHudPanels();
+    audioService.playSwipeSound();
+    if (result.scrolled && result.targetLabel) {
+      return result.wrapped
+        ? `SWIPE UP // ${result.targetLabel.toUpperCase()} TOP`
+        : `SWIPE UP // SCROLLING ${result.targetLabel.toUpperCase()}`;
+    }
+    return 'SWIPE UP // SCROLL HUD PANELS';
+  }, []);
 
   // Register Contextual Voice Commands with SpeechService
   useEffect(() => {
@@ -1881,12 +1893,15 @@ export const App: React.FC = () => {
 
     // Tier 5: Navigation Swipes
     if (cmd.priorityTier === 5 && cmd.navigationSwipe) {
+      let badgeOverride: string | null = null;
       if (cmd.navigationSwipe === 'SWIPE_RIGHT' && lastGestureRef.current !== 'SWIPE_RIGHT') {
         handleNextModel();
       } else if (cmd.navigationSwipe === 'SWIPE_LEFT' && lastGestureRef.current !== 'SWIPE_LEFT') {
         handlePrevModel();
+      } else if (cmd.navigationSwipe === 'SWIPE_UP' && lastGestureRef.current !== 'SWIPE_UP') {
+        badgeOverride = handleHudScrollThrough();
       }
-      setActiveGestureFeedback(cmd.feedback.badgeText);
+      setActiveGestureFeedback(badgeOverride || cmd.feedback.badgeText);
       lastGestureRef.current = g;
       return;
     }
@@ -1896,6 +1911,7 @@ export const App: React.FC = () => {
   }, [
     calibration,
     gestureResult,
+    handleHudScrollThrough,
     handleNextModel,
     handlePrevModel,
     handleReconstruct,

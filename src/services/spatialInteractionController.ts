@@ -21,7 +21,7 @@ export interface SpatialInteractionCommand {
   dispersionControl?: DispersionControlTelemetry;
   laserPointNdc?: { x: number; y: number };
   discreteGesture?: GestureType;
-  navigationSwipe?: 'SWIPE_LEFT' | 'SWIPE_RIGHT';
+  navigationSwipe?: 'SWIPE_LEFT' | 'SWIPE_RIGHT' | 'SWIPE_UP';
   handCentroid?: { x: number; y: number; z: number };
   feedback: SpatialVisualFeedback;
 }
@@ -351,7 +351,13 @@ export class SpatialInteractionController {
     }
 
     // Tier 5: Navigation Swipes
-    if (g === 'SWIPE_LEFT' || g === 'SWIPE_RIGHT') {
+    if (g === 'SWIPE_LEFT' || g === 'SWIPE_RIGHT' || g === 'SWIPE_UP') {
+      const swipeBadge =
+        g === 'SWIPE_RIGHT'
+          ? 'SWIPE // NEXT MODULE'
+          : g === 'SWIPE_LEFT'
+          ? 'SWIPE // PREV MODULE'
+          : 'SWIPE UP // SCROLL HUD PANELS';
       return {
         priorityTier: 5,
         activeAction: 'NAVIGATION_SWIPE',
@@ -367,7 +373,7 @@ export class SpatialInteractionController {
           isRotating: false,
           rotationSpeed: 0,
           rotationDirection: 'NONE',
-          badgeText: g === 'SWIPE_RIGHT' ? 'SWIPE // NEXT MODULE' : 'SWIPE // PREV MODULE'
+          badgeText: swipeBadge
         })
       };
     }

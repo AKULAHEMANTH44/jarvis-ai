@@ -452,7 +452,10 @@ export const LeftVisionHUD: React.FC<LeftVisionHUDProps> = ({
               <strong className="text-white">🤏🤏 DOUBLE PINCH:</strong> Toggle exploded assembly view
             </div>
             <div className="border-b border-cyan-500/20 pb-1">
-              <strong className="text-white">💨 QUICK SWIPE:</strong> Switch holographic model
+              <strong className="text-white">💨 QUICK SWIPE (L/R):</strong> Switch holographic model
+            </div>
+            <div className="border-b border-cyan-500/20 pb-1">
+              <strong className="text-white">⬆️ SWIPE UP:</strong> Scroll through HUD panels &amp; marketplace lists
             </div>
             <div className="border-b border-cyan-500/20 pb-1">
               <strong className="text-white">💥 PUSH FORWARD:</strong> Trigger cinematic energy shockwave
@@ -463,7 +466,7 @@ export const LeftVisionHUD: React.FC<LeftVisionHUDProps> = ({
           </div>
         ) : (
           <div className="text-[10px] font-mono text-cyan-400/60 cursor-pointer" onClick={() => setShowGuide(true)}>
-            View complete 12-gesture neural protocol guide...
+            View complete 13-gesture neural protocol guide...
           </div>
         )}
       </HolographicPanel>

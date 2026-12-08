@@ -40,9 +40,11 @@ import { permissionPolicy } from '../../services/permissionPolicy';
 import { DocGeneratorType, ErrorAnalysisReport, devStudioService } from '../../services/devStudioService';
 import { devPlannerService } from '../../services/devPlannerService';
 import { audioService } from '../../services/soundFx';
+import { HUD_SCROLL_EVENT_NAME } from '../../utils/hudScroll';
 
 export type DevStudioTab =
   | 'WORKSPACE'
+  | 'TEMPLATES'
   | 'UNDERSTAND'
   | 'GENERATE'
   | 'DEBUG'
@@ -94,6 +96,8 @@ export const DevStudioPanel: React.FC<DevStudioPanelProps> = ({
   const [genPrompt, setGenPrompt] = useState('Create a Python calculator with divide-by-zero protection');
   const [genTargetPath, setGenTargetPath] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isScaffolding, setIsScaffolding] = useState(false);
+  const [focusedTemplateIdx, setFocusedTemplateIdx] = useState<number>(0);
 
   // Debug & Error Analysis state
   const [errorInput, setErrorInput] = useState('');
@@ -150,10 +154,20 @@ export const DevStudioPanel: React.FC<DevStudioPanelProps> = ({
     devStudioService.refreshDevTools().catch(() => {});
     devStudioService.refreshBackups().catch(() => {});
 
+    const onHudScroll = () => {
+      setFocusedTemplateIdx((prev) => (prev + 1) % 5);
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener(HUD_SCROLL_EVENT_NAME, onHudScroll);
+    }
+
     return () => {
       u1();
       u2();
       u3();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener(HUD_SCROLL_EVENT_NAME, onHudScroll);
+      }
     };
   }, []);
 
@@ -268,6 +282,34 @@ export const DevStudioPanel: React.FC<DevStudioPanelProps> = ({
       }
     } finally {
       setIsGenerating(false);
+    }
+  };
+  const handleScaffoldTemplate = async (templateId: 'swiggy' | 'zomato' | 'ecommerce' | 'uber' | 'saas') => {
+    if (!projectPathInput.trim()) {
+      setStatusMsg('Select an approved project folder first.');
+      return;
+    }
+    audioService.playChirp(1350);
+    setIsScaffolding(true);
+    setStatusMsg(null);
+    try {
+      const response = await fetch('/api/dev/scaffold', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ templateId, projectPath: projectPathInput.trim() })
+      });
+      const res = await response.json();
+      if (res.ok) {
+        setStatusMsg(`Successfully scaffolded ${templateId.toUpperCase()} application! Files created: ${res.filesCreated.join(', ')}`);
+        await handleInspectProject(projectPathInput.trim());
+        setActiveTab('WORKSPACE');
+      } else {
+        setStatusMsg(res.error || 'App scaffolding failed.');
+      }
+    } catch (err: unknown) {
+      setStatusMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsScaffolding(false);
     }
   };
 
@@ -405,6 +447,7 @@ export const DevStudioPanel: React.FC<DevStudioPanelProps> = ({
 
   const tabs: { id: DevStudioTab; label: string; icon: React.ReactNode }[] = [
     { id: 'WORKSPACE', label: 'Workspace', icon: <FolderTree className="w-3.5 h-3.5" /> },
+    { id: 'TEMPLATES', label: 'App Templates', icon: <Sparkles className="w-3.5 h-3.5" /> },
     { id: 'UNDERSTAND', label: 'Understand', icon: <FileCode2 className="w-3.5 h-3.5" /> },
     { id: 'GENERATE', label: 'Generate', icon: <Sparkles className="w-3.5 h-3.5" /> },
     { id: 'DEBUG', label: 'Debug', icon: <Bug className="w-3.5 h-3.5" /> },
@@ -648,6 +691,75 @@ export const DevStudioPanel: React.FC<DevStudioPanelProps> = ({
               Select an approved folder in Permissions & Desktop Control or enter an approved path above to inspect a project workspace.
             </div>
           )}
+        </div>
+      )}
+
+      {/* TAB: APP TEMPLATES & SCAFFOLD STUDIO */}
+      {activeTab === 'TEMPLATES' && (
+        <div className="space-y-4">
+          <div className="p-3 rounded-lg border border-cyan-500/25 bg-[#02060c] space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-orbitron text-white font-bold">1-CLICK APP TEMPLATES &amp; MARKETPLACE STUDIO</div>
+              <span className="text-[10px] font-mono text-cyan-300/80 border border-cyan-500/30 bg-cyan-950/30 px-2 py-0.5 rounded">
+                SWIPE UP TO SCROLL
+              </span>
+            </div>
+            <p className="text-xs text-cyan-300/80 font-mono">
+              Instantly scaffold full-stack applications (Swiggy food delivery, Zomato gourmet, ShopMart E-commerce, RideGo Uber, and CryptoPulse dashboard) into your approved project folder.
+            </p>
+            <div className="flex flex-wrap gap-2 items-center pt-2">
+              <input
+                type="text"
+                value={projectPathInput}
+                onChange={(e) => setProjectPathInput(e.target.value)}
+                placeholder="Target approved project folder..."
+                className="flex-1 min-w-[260px] px-3 py-2 rounded-lg bg-[#040b16] border border-cyan-500/30 text-xs text-white font-mono"
+              />
+            </div>
+            <div
+              data-hud-scroll-target="App Marketplace"
+              data-hud-scroll-priority="high"
+              className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-3 max-h-[420px] overflow-y-auto pr-1 scroll-smooth"
+            >
+              {[
+                { id: 'swiggy', name: 'Swiggy Food Delivery AI', desc: 'Restaurants, menu browsing, cart, and live order simulation.', badge: 'Popular', color: 'orange' },
+                { id: 'zomato', name: 'Zomato Gourmet Hub', desc: 'Dining discovery, gourmet dishes, and instant delivery UI.', badge: 'Trending', color: 'rose' },
+                { id: 'ecommerce', name: 'ShopMart E-Commerce', desc: 'Product catalog, categories, cart management, and checkout.', badge: 'Store', color: 'cyan' },
+                { id: 'uber', name: 'RideGo Uber Ride-Hailing', desc: 'Pickup/drop-off route calculator and driver assignment.', badge: 'Mobility', color: 'amber' },
+                { id: 'saas', name: 'CryptoPulse Dashboard', desc: 'Real-time crypto tickers, portfolio tracking, and analytics.', badge: 'Crypto', color: 'emerald' }
+              ].map((tmpl, idx) => {
+                const isFocused = idx === focusedTemplateIdx;
+                return (
+                <div
+                  key={tmpl.id}
+                  onMouseEnter={() => setFocusedTemplateIdx(idx)}
+                  className={`p-4 rounded-xl border bg-[#040b16] space-y-3 flex flex-col justify-between transition-all ${
+                    isFocused
+                      ? 'border-cyan-400 shadow-[0_0_16px_rgba(0,240,255,0.22)]'
+                      : 'border-cyan-500/25 hover:border-cyan-400'
+                  }`}
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between items-center">
+                      <span className="font-orbitron font-bold text-xs text-white">{tmpl.name}</span>
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300">{tmpl.badge}</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 font-mono">{tmpl.desc}</p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isScaffolding}
+                    onClick={() => void handleScaffoldTemplate(tmpl.id as 'swiggy' | 'zomato' | 'ecommerce' | 'uber' | 'saas')}
+                    className="w-full py-2 rounded-lg border border-cyan-400/60 bg-cyan-500/20 hover:bg-cyan-500/30 text-xs text-white font-orbitron font-semibold shadow-lg shadow-cyan-500/10 disabled:opacity-50 flex items-center justify-center gap-1.5"
+                  >
+                    <Sparkles className={`w-3.5 h-3.5 ${isScaffolding ? 'animate-spin' : ''}`} />
+                    {isScaffolding ? 'Scaffolding...' : 'Scaffold & Build App'}
+                  </button>
+                </div>
+                );
+              })}
+            </div>
+          </div>
         </div>
       )}
 

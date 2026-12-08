@@ -15,6 +15,7 @@ import { CustomGestureStudioPanel } from './CustomGestureStudioPanel';
 import { DesktopSuperpowersPanel } from './DesktopSuperpowersPanel';
 import { DevStudioPanel } from './DevStudioPanel';
 import { SystemHealthPanel } from './SystemHealthPanel';
+import { UniversalTaskCenterPanel } from './UniversalTaskCenterPanel';
 import { VoiceCommandDock } from './VoiceCommandDock';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { HologramSceneManager } from '../../three/HologramScene';
@@ -191,8 +192,15 @@ export const CommandCenterDashboard: React.FC<CommandCenterDashboardProps> = ({
         />
 
         {/* Structured Dashboard Grid Viewport */}
-        <main className="flex-1 overflow-y-auto p-3.5 bg-[#02060c] space-y-3.5 no-scrollbar">
-          {activeNav === 'DESKTOP' ? (
+        <main
+          data-hud-scroll-target="Command Center"
+          className="flex-1 overflow-y-auto p-3.5 bg-[#02060c] space-y-3.5 no-scrollbar scroll-smooth"
+        >
+          {activeNav === 'UNIVERSAL_TASKS' ? (
+            <ErrorBoundary name="Universal Task Center" onNavigateHome={() => setActiveNav('DASHBOARD')}>
+              <UniversalTaskCenterPanel onClose={() => setActiveNav('DASHBOARD')} />
+            </ErrorBoundary>
+          ) : activeNav === 'DESKTOP' ? (
             <ErrorBoundary name="Desktop Control" onNavigateHome={() => setActiveNav('DASHBOARD')}>
               <DesktopSuperpowersPanel
                 onApprovePermission={onApprovePermission}

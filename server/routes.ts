@@ -29,7 +29,7 @@ apiRouter.post('/llm/chat', async (req: Request, res: Response) => {
     const chatRequest: LLMChatRequest = req.body || {};
     const result = await llmService.chat(chatRequest, abortController.signal);
     if (res.writableEnded) return;
-    const statusCode = result.ok ? 200 : result.error?.includes('Neither') ? 503 : 502;
+    const statusCode = result.ok ? 200 : result.error?.includes('Neither') ? 400 : 502;
     res.status(statusCode).json(result);
   } catch (err: unknown) {
     if (res.writableEnded) return;
@@ -38,8 +38,9 @@ apiRouter.post('/llm/chat', async (req: Request, res: Response) => {
       ok: false,
       text: '',
       provider: 'NONE',
+      inferenceSource: 'NONE',
       model: 'unknown',
-      mode: req.body?.mode || 'AUTO',
+      mode: req.body?.mode || 'LOCAL_ONLY',
       fallbackTriggered: false,
       error: `Server internal LLM routing exception: ${message}`,
       durationMs: 0
@@ -87,7 +88,8 @@ apiRouter.post('/llm/chat/stream', async (req: Request, res: Response) => {
       writeEvent({
         type: 'error',
         provider: 'NONE',
-        mode: req.body?.mode || 'AUTO',
+        inferenceSource: 'NONE',
+        mode: req.body?.mode || 'LOCAL_ONLY',
         error: `Server internal LLM streaming exception: ${message}`
       });
     }
@@ -116,13 +118,19 @@ apiRouter.get('/llm/status', async (req: Request, res: Response) => {
 
 apiRouter.post('/llm/mode', (req: Request, res: Response) => {
   const { mode } = req.body || {};
-  if (mode === 'AUTO' || mode === 'GEMINI_ONLY' || mode === 'GROQ_ONLY') {
+  if (
+    mode === 'LOCAL_ONLY' ||
+    mode === 'LOCAL_HYBRID' ||
+    mode === 'AUTO' ||
+    mode === 'GEMINI_ONLY' ||
+    mode === 'GROQ_ONLY'
+  ) {
     llmService.setDefaultMode(mode);
     res.json({ ok: true, currentMode: llmService.getDefaultMode() });
   } else {
     res.status(400).json({
       ok: false,
-      error: 'Invalid mode. Supported modes: AUTO | GEMINI_ONLY | GROQ_ONLY'
+      error: 'Invalid mode. Supported modes: LOCAL_ONLY | LOCAL_HYBRID | AUTO | GEMINI_ONLY | GROQ_ONLY'
     });
   }
 });
@@ -444,5 +452,17 @@ apiRouter.post('/dev/command/cancel', (req: Request, res: Response) => {
   const cancelled = devStudioService.cancelCommand(taskId);
   res.json({ ok: cancelled, taskId });
 });
+
+apiRouter.post('/dev/scaffold', (req: Request, res: Response) => {
+  const { templateId, projectPath, appName } = req.body || {};
+  if (!templateId || !projectPath) {
+    res.status(400).json({ ok: false, error: 'Missing templateId or projectPath.' });
+    return;
+  }
+  const result = devStudioService.scaffoldAppTemplate({ templateId, projectPath, appName });
+  res.status(result.ok ? 200 : 400).json(result);
+});
+
+
 
 

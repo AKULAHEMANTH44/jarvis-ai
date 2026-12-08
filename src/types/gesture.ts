@@ -18,6 +18,7 @@ export type GestureType =
   | 'TWO_OPEN_PALMS'      // Gesture G: Activate large wide holographic interface
   | 'SWIPE_LEFT'          // Gesture H: Switch panels / model prev
   | 'SWIPE_RIGHT'         // Gesture H: Switch panels / model next
+  | 'SWIPE_UP'            // Gesture H2: Scroll through HUD panels & marketplace lists
   | 'TWO_FINGER_POINT'    // Gesture I: Laser select / activate highlighted control
   | 'DOUBLE_PINCH'        // Gesture J: Trigger diagnostic pulse action
   | 'PUSH_FORWARD'        // Gesture K: Trigger cinematic holographic energy-wave

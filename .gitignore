@@ -34,3 +34,12 @@ dist-ssr
 *.key
 credentials.json
 secrets.json
+
+# Python AI Backend & local model weights
+__pycache__/
+*.py[cod]
+ai_backend/.venv/
+.venv/
+*.gguf
+!ai_backend/models/.gitkeep
+

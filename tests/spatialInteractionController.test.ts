@@ -5,6 +5,7 @@ import { SpatialInteractionController } from '../src/services/spatialInteraction
 import { RingGimbalsEffect } from '../src/three/effects/RingGimbals';
 import { HandLandmarkerResult } from '@mediapipe/tasks-vision';
 import { GestureDetectionResult } from '../src/types/gesture';
+import { scrollActiveHudPanels, HudScrollableElement } from '../src/utils/hudScroll';
 
 function makeHandLandmarks(opts: {
   offsetX?: number;
@@ -358,5 +359,82 @@ describe('Phase 2 SpatialInteractionController & End-to-End Pipeline', () => {
 
     expect(gimbals.group.children.length).toBeGreaterThan(4);
     gimbals.dispose();
+  });
+
+  it('routes SWIPE_UP to Tier 5 NAVIGATION_SWIPE with scroll HUD badge', () => {
+    const cal = engine.getCalibration();
+    const hand = makeHandLandmarks({});
+    const base = engine.processResults(makeMediaPipeResult([hand]), 100);
+    const cmd = controller.process(
+      {
+        ...base,
+        activeGesture: 'SWIPE_UP',
+        sphericalRotationDelta: undefined,
+        timestamp: 133
+      },
+      cal
+    );
+
+    expect(cmd.priorityTier).toBe(5);
+    expect(cmd.activeAction).toBe('NAVIGATION_SWIPE');
+    expect(cmd.navigationSwipe).toBe('SWIPE_UP');
+    expect(cmd.shouldClearInertia).toBe(true);
+    expect(cmd.feedback.badgeText).toBe('SWIPE UP // SCROLL HUD PANELS');
+  });
+
+  it('scrollActiveHudPanels prioritizes high-priority marketplace panel and wraps to top at end', () => {
+    const mainViewport: HudScrollableElement = {
+      scrollTop: 0,
+      scrollHeight: 1200,
+      clientHeight: 500,
+      getAttribute: (name) => (name === 'data-hud-scroll-target' ? 'Command Center' : null)
+    };
+    const marketplaceList: HudScrollableElement = {
+      scrollTop: 0,
+      scrollHeight: 900,
+      clientHeight: 400,
+      getAttribute: (name) =>
+        name === 'data-hud-scroll-target'
+          ? 'App Marketplace'
+          : name === 'data-hud-scroll-priority'
+          ? 'high'
+          : null
+    };
+
+    // Step 1: scrolls high-priority marketplace panel, leaves main viewport untouched
+    const s1 = scrollActiveHudPanels({
+      candidates: [mainViewport, marketplaceList],
+      stepRatio: 0.65,
+      minStepPx: 220,
+      emitEvent: false
+    });
+    expect(s1.scrolled).toBe(true);
+    expect(s1.wrapped).toBe(false);
+    expect(s1.targetLabel).toBe('App Marketplace');
+    expect(s1.nextScrollTop).toBe(260);
+    expect(marketplaceList.scrollTop).toBe(260);
+    expect(mainViewport.scrollTop).toBe(0);
+
+    // Step 2: clamps to maxScrollTop (500)
+    const s2 = scrollActiveHudPanels({
+      candidates: [mainViewport, marketplaceList],
+      stepRatio: 0.65,
+      minStepPx: 220,
+      emitEvent: false
+    });
+    expect(s2.wrapped).toBe(false);
+    expect(s2.nextScrollTop).toBe(500);
+
+    // Step 3: already at bottom -> wraps back to top (0)
+    const s3 = scrollActiveHudPanels({
+      candidates: [mainViewport, marketplaceList],
+      stepRatio: 0.65,
+      minStepPx: 220,
+      emitEvent: false
+    });
+    expect(s3.scrolled).toBe(true);
+    expect(s3.wrapped).toBe(true);
+    expect(s3.nextScrollTop).toBe(0);
+    expect(marketplaceList.scrollTop).toBe(0);
   });
 });

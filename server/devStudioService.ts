@@ -1488,8 +1488,309 @@ export class DevStudioService {
     }
     return results;
   }
+
+  public scaffoldAppTemplate(params: {
+    templateId: 'swiggy' | 'zomato' | 'ecommerce' | 'uber' | 'saas';
+    projectPath: string;
+    appName?: string;
+  }): { ok: boolean; projectPath: string; filesCreated: string[]; error?: string } {
+    const guard = this.ensureWithinApprovedAndProject(params.projectPath);
+    if (!guard.ok || !guard.normalizedProject) {
+      return { ok: false, projectPath: params.projectPath, filesCreated: [], error: guard.error || 'Project path is not approved.' };
+    }
+
+    const rootDir = guard.normalizedProject;
+    const appName = params.appName || `${params.templateId}-app`;
+    const filesCreated: string[] = [];
+
+    const templates: Record<string, { pkgName: string; appCode: string; readme: string }> = {
+      swiggy: {
+        pkgName: 'swiggy-clone-app',
+        appCode: `import React, { useState } from 'react';
+
+const RESTAURANTS = [
+  { id: 1, name: 'Bawarchi Biryani', cuisine: 'Hyderabadi, Mughlai', rating: 4.5, time: '30 mins', image: 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=500', priceForTwo: '$25' },
+  { id: 2, name: 'Pizza Paradise', cuisine: 'Italian, Fast Food', rating: 4.3, time: '25 mins', image: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?w=500', priceForTwo: '$20' },
+  { id: 3, name: 'Dragon Wok', cuisine: 'Chinese, Asian', rating: 4.6, time: '35 mins', image: 'https://images.unsplash.com/photo-1585032226651-759b368d7246?w=500', priceForTwo: '$30' },
+  { id: 4, name: 'Sweet Truth & Desserts', cuisine: 'Bakery, Desserts', rating: 4.8, time: '20 mins', image: 'https://images.unsplash.com/photo-1578985545062-69928b1d9587?w=500', priceForTwo: '$15' }
+];
+
+export default function App() {
+  const [cart, setCart] = useState<{ id: number; name: string; price: number; qty: number }[]>([]);
+  const [activeTab, setActiveTab] = useState<'home' | 'orders'>('home');
+  const [search, setSearch] = useState('');
+  const [orderPlaced, setOrderPlaced] = useState(false);
+
+  const addToCart = (item: { id: number; name: string; price: number }) => {
+    setCart(prev => {
+      const existing = prev.find(i => i.id === item.id);
+      if (existing) {
+        return prev.map(i => i.id === item.id ? { ...i, qty: i.qty + 1 } : i);
+      }
+      return [...prev, { ...item, qty: 1 }];
+    });
+  };
+
+  const totalAmount = cart.reduce((sum, i) => sum + i.price * i.qty, 0);
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 font-sans p-6">
+      <header className="flex justify-between items-center mb-8 border-b border-slate-800 pb-4">
+        <div className="flex items-center space-x-3">
+          <div className="bg-orange-500 text-white font-black px-3 py-1.5 rounded-lg text-xl tracking-wider shadow-lg shadow-orange-500/20">SWIGGY AI</div>
+          <span className="text-sm text-slate-400">⚡ Lightning Fast Food Delivery</span>
+        </div>
+        <div className="flex space-x-4">
+          <button onClick={() => setActiveTab('home')} className={\`px-4 py-2 rounded-lg font-medium \${activeTab === 'home' ? 'bg-orange-500 text-white' : 'bg-slate-800 text-slate-300'}\`}>Restaurants</button>
+          <button onClick={() => setActiveTab('orders')} className={\`px-4 py-2 rounded-lg font-medium \${activeTab === 'orders' ? 'bg-orange-500 text-white' : 'bg-slate-800 text-slate-300'}\`}>Cart ({cart.reduce((s, i) => s + i.qty, 0)})</button>
+        </div>
+      </header>
+
+      {activeTab === 'home' ? (
+        <div>
+          <div className="mb-6">
+            <input 
+              type="text" 
+              placeholder="Search restaurants, cuisines..." 
+              value={search} 
+              onChange={e => setSearch(e.target.value)}
+              className="w-full max-w-lg bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-orange-500 shadow-inner"
+            />
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            {RESTAURANTS.filter(r => r.name.toLowerCase().includes(search.toLowerCase()) || r.cuisine.toLowerCase().includes(search.toLowerCase())).map(rest => (
+              <div key={rest.id} className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl hover:border-orange-500/50 transition-all">
+                <img src={rest.image} alt={rest.name} className="w-full h-44 object-cover" />
+                <div className="p-4">
+                  <h3 className="font-bold text-lg mb-1">{rest.name}</h3>
+                  <p className="text-xs text-slate-400 mb-3">{rest.cuisine}</p>
+                  <div className="flex justify-between items-center text-sm mb-4">
+                    <span className="bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded font-semibold">★ {rest.rating}</span>
+                    <span className="text-slate-400">{rest.time}</span>
+                    <span className="text-slate-300 font-medium">{rest.priceForTwo} for two</span>
+                  </div>
+                  <button onClick={() => addToCart({ id: rest.id, name: rest.name, price: 15 })} className="w-full bg-orange-500 hover:bg-orange-600 text-white py-2.5 rounded-xl font-semibold shadow-lg shadow-orange-500/20 transition-all">
+                    Order Signature Dish ($15)
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="max-w-2xl mx-auto bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl">
+          <h2 className="text-2xl font-bold mb-6 border-b border-slate-800 pb-3">Your Food Cart</h2>
+          {cart.length === 0 ? (
+            <p className="text-slate-400 py-8 text-center">Your cart is empty. Add delicious meals from restaurants!</p>
+          ) : (
+            <div>
+              {cart.map(item => (
+                <div key={item.id} className="flex justify-between items-center py-3 border-b border-slate-800">
+                  <div>
+                    <h4 className="font-semibold">{item.name}</h4>
+                    <p className="text-xs text-slate-400">Qty: {item.qty} × $15</p>
+                  </div>
+                  <span className="font-bold text-orange-400">\${item.qty * 15}</span>
+                </div>
+              ))}
+              <div className="flex justify-between items-center font-bold text-xl mt-6 pt-4 border-t border-slate-800">
+                <span>Total Amount:</span>
+                <span className="text-orange-500">\${totalAmount}</span>
+              </div>
+              <button onClick={() => { setOrderPlaced(true); setCart([]); }} className="w-full mt-6 bg-emerald-500 hover:bg-emerald-600 text-white py-3 rounded-xl font-bold shadow-lg shadow-emerald-500/20 transition-all">
+                Proceed to Secure Checkout ($ \${totalAmount} )
+              </button>
+              {orderPlaced && (
+                <div className="mt-4 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 p-4 rounded-xl text-center font-medium animate-pulse">
+                  🎉 Order successfully placed! Delivery partner assigned. Arriving in 28 minutes.
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}`,
+        readme: `# Swiggy AI Clone\nGenerated by JARVIS AI Development Studio.`
+      },
+      zomato: {
+        pkgName: 'zomato-clone-app',
+        appCode: `import React, { useState } from 'react';
+const DISHES = [
+  { id: 1, name: 'Butter Chicken & Naan', rest: 'Punjab Grill', price: 18, rating: 4.7, image: 'https://images.unsplash.com/photo-1588166524941-3bf61a9c41db?w=500' },
+  { id: 2, name: 'Truffle Mushroom Pasta', rest: 'Little Italy', price: 22, rating: 4.5, image: 'https://images.unsplash.com/photo-1621996346565-e3d5d6281297?w=500' },
+  { id: 3, name: 'Dragon Sushi Roll', rest: 'Tokyo Bento', price: 24, rating: 4.8, image: 'https://images.unsplash.com/photo-1579871494447-9811cf80d66c?w=500' }
+];
+export default function App() {
+  const [filter, setFilter] = useState('');
+  return (
+    <div className="min-h-screen bg-rose-950 text-white p-6 font-sans">
+      <h1 className="text-3xl font-black mb-2 text-rose-500">ZOMATO GOURMET AI</h1>
+      <p className="text-rose-200/70 mb-6">Discover top-rated dining & instant doorstep delivery</p>
+      <input type="text" placeholder="Search dishes, restaurants..." value={filter} onChange={e => setFilter(e.target.value)} className="w-full max-w-lg bg-rose-900/40 border border-rose-700/50 rounded-xl px-4 py-3 mb-8 text-white focus:outline-none"/>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        {DISHES.filter(d => d.name.toLowerCase().includes(filter.toLowerCase())).map(d => (
+          <div key={d.id} className="bg-slate-900 border border-rose-500/20 rounded-2xl overflow-hidden shadow-2xl">
+            <img src={d.image} alt={d.name} className="w-full h-48 object-cover"/>
+            <div className="p-4">
+              <h3 className="font-bold text-lg">{d.name}</h3>
+              <p className="text-sm text-rose-300">{d.rest}</p>
+              <div className="flex justify-between items-center mt-4">
+                <span className="font-bold text-rose-400">\${d.price}</span>
+                <button className="bg-rose-600 hover:bg-rose-700 px-4 py-2 rounded-xl font-semibold shadow-lg">Order Now</button>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}`,
+        readme: `# Zomato Clone\nGenerated by JARVIS.`
+      },
+      ecommerce: {
+        pkgName: 'shopmart-ai-app',
+        appCode: `import React, { useState } from 'react';
+const PRODUCTS = [
+  { id: 1, name: 'Quantum VR Headset X', price: 399, category: 'Gadgets', image: 'https://images.unsplash.com/photo-1593508512255-86ab42a8e620?w=500' },
+  { id: 2, name: 'Neural Smartwatch Pro', price: 199, category: 'Wearables', image: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=500' },
+  { id: 3, name: 'Stark Mechanical Keyboard', price: 149, category: 'Accessories', image: 'https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=500' }
+];
+export default function App() {
+  const [cartCount, setCartCount] = useState(0);
+  return (
+    <div className="min-h-screen bg-slate-950 text-white p-6 font-sans">
+      <header className="flex justify-between items-center mb-8 border-b border-slate-800 pb-4">
+        <h1 className="text-2xl font-black text-cyan-400">SHOPMART AI STORE</h1>
+        <div className="bg-cyan-500/20 text-cyan-300 px-4 py-2 rounded-xl font-semibold">Cart Items: {cartCount}</div>
+      </header>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        {PRODUCTS.map(p => (
+          <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden p-4">
+            <img src={p.image} alt={p.name} className="w-full h-48 object-cover rounded-xl mb-4"/>
+            <span className="text-xs text-cyan-400 font-semibold">{p.category}</span>
+            <h3 className="font-bold text-lg mb-2">{p.name}</h3>
+            <div className="flex justify-between items-center mt-4">
+              <span className="text-xl font-black text-cyan-300">\${p.price}</span>
+              <button onClick={() => setCartCount(c => c + 1)} className="bg-cyan-500 hover:bg-cyan-600 text-slate-950 font-bold px-4 py-2 rounded-xl shadow-lg">Add to Cart</button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}`,
+        readme: `# ShopMart AI E-Commerce Store`
+      },
+      uber: {
+        pkgName: 'ridego-uber-clone',
+        appCode: `import React, { useState } from 'react';
+export default function App() {
+  const [pickup, setPickup] = useState('Stark Tower, NY');
+  const [dropoff, setDropoff] = useState('Avengers HQ, Upstate');
+  const [booked, setBooked] = useState(false);
+  return (
+    <div className="min-h-screen bg-slate-950 text-white p-8 font-sans max-w-xl mx-auto">
+      <h1 className="text-3xl font-black mb-6 text-amber-400">RIDEGO UBER AI</h1>
+      <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-4 shadow-2xl">
+        <div>
+          <label className="text-xs text-slate-400 block mb-1">Pickup Location</label>
+          <input type="text" value={pickup} onChange={e => setPickup(e.target.value)} className="w-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-white"/>
+        </div>
+        <div>
+          <label className="text-xs text-slate-400 block mb-1">Destination Dropoff</label>
+          <input type="text" value={dropoff} onChange={e => setDropoff(e.target.value)} className="w-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-white"/>
+        </div>
+        <button onClick={() => setBooked(true)} className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-3.5 rounded-xl shadow-lg transition-all">
+          Request AI Ride ($24.50)
+        </button>
+        {booked && (
+          <div className="bg-amber-500/10 border border-amber-500/30 text-amber-300 p-4 rounded-xl text-center font-medium animate-pulse">
+            🚗 Driver John (Tesla Model S) assigned! Arriving in 3 minutes.
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}`,
+        readme: `# RideGo Uber Clone`
+      },
+      saas: {
+        pkgName: 'cryptopulse-dashboard',
+        appCode: `import React, { useState } from 'react';
+export default function App() {
+  const [coins] = useState([
+    { name: 'Bitcoin', symbol: 'BTC', price: '$92,450', change: '+4.2%' },
+    { name: 'Ethereum', symbol: 'ETH', price: '$3,420', change: '+2.8%' },
+    { name: 'Solana', symbol: 'SOL', price: '$210.40', change: '-1.1%' }
+  ]);
+  return (
+    <div className="min-h-screen bg-slate-950 text-white p-8 font-sans">
+      <h1 className="text-3xl font-black mb-2 text-emerald-400">CRYPTOPULSE AI DASHBOARD</h1>
+      <p className="text-slate-400 mb-8">Real-time decentralized asset analytics & trading</p>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        {coins.map(c => (
+          <div key={c.symbol} className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl">
+            <div className="flex justify-between items-center mb-4">
+              <h3 className="font-bold text-lg">{c.name}</h3>
+              <span className="text-xs bg-slate-800 px-2 py-1 rounded text-slate-300">{c.symbol}</span>
+            </div>
+            <div className="text-2xl font-black mb-2">{c.price}</div>
+            <span className={\`text-sm font-semibold \${c.change.startsWith('+') ? 'text-emerald-400' : 'text-rose-400'}\`}>{c.change} (24h)</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}`,
+        readme: `# CryptoPulse Dashboard`
+      }
+    };
+
+    const tmpl = templates[params.templateId] || templates.swiggy;
+
+    try {
+      fs.mkdirSync(rootDir, { recursive: true });
+      fs.mkdirSync(path.join(rootDir, 'src'), { recursive: true });
+
+      const pkgJson = JSON.stringify({
+        name: tmpl.pkgName,
+        private: true,
+        version: '1.0.0',
+        type: 'module',
+        scripts: { dev: 'vite', build: 'tsc && vite build' },
+        dependencies: { react: '^18.3.1', 'react-dom': '^18.3.1', 'lucide-react': '^1.0.0' },
+        devDependencies: { '@types/react': '^18.3.3', '@types/react-dom': '^18.3.0', typescript: '^5.5.3', vite: '^5.3.4', tailwindcss: '^3.4.1' }
+      }, null, 2);
+
+      const indexPath = path.join(rootDir, 'src', 'App.tsx');
+      const pkgPath = path.join(rootDir, 'package.json');
+      const readmePath = path.join(rootDir, 'README.md');
+
+      fs.writeFileSync(pkgPath, pkgJson, 'utf-8');
+      fs.writeFileSync(indexPath, tmpl.appCode, 'utf-8');
+      fs.writeFileSync(readmePath, tmpl.readme, 'utf-8');
+
+      filesCreated.push('package.json', 'src/App.tsx', 'README.md');
+
+      return {
+        ok: true,
+        projectPath: rootDir,
+        filesCreated
+      };
+    } catch (err: unknown) {
+      return {
+        ok: false,
+        projectPath: rootDir,
+        filesCreated: [],
+        error: err instanceof Error ? err.message : String(err)
+      };
+    }
+  }
 }
 
 export const devStudioService = new DevStudioService(
   process.env.VITEST ? path.join(os.tmpdir(), `jarvis-devstudio-backups-test-${process.pid}`) : undefined
 );
+

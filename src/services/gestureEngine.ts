@@ -76,6 +76,7 @@ export class GestureEngine {
   private gestureCooldowns: Record<string, number> = {
     SWIPE_RIGHT: 500,
     SWIPE_LEFT: 500,
+    SWIPE_UP: 500,
     PUSH_FORWARD: 850,
     PULL_BACK: 650,
     DOUBLE_PINCH: 450
@@ -529,6 +530,19 @@ export class GestureEngine {
           activeGesture = 'PULL_BACK';
           this.smoothedRotVel = { x: 0, y: 0 };
           description = 'Pull Back: Reconstruct & Anchor Object';
+        }
+      }
+      // Check H2: QUICK SWIPE UP (Vertical upward velocity dominates; scrolls HUD panels / marketplace lists)
+      else if (
+        !isTransitionStabilizing &&
+        !primaryHand.isPinching &&
+        vel.y < -this.calibration.swipeSensitivity &&
+        Math.abs(vel.y) > Math.abs(vel.x)
+      ) {
+        if (this.checkCooldown('SWIPE_UP', timestamp)) {
+          activeGesture = 'SWIPE_UP';
+          this.smoothedRotVel = { x: 0, y: 0 };
+          description = 'Quick Swipe Up: Scroll Through HUD Panels';
         }
       }
       // Check H: QUICK HAND SWIPES (Horizontal speed threshold; suppressed during 2->1 hand stabilization)

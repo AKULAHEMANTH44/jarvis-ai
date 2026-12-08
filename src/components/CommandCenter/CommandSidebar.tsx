@@ -23,6 +23,7 @@ import { audioService } from '../../services/soundFx';
 
 export type CommandCenterNavId =
   | 'DASHBOARD'
+  | 'UNIVERSAL_TASKS'
   | 'DESKTOP'
   | 'DEV_STUDIO'
   | 'SYSTEM_HEALTH'
@@ -54,6 +55,7 @@ interface CommandSidebarProps {
 
 const NAV_ITEMS: { id: CommandCenterNavId; label: string; icon: React.ReactNode; badge?: number }[] = [
   { id: 'DASHBOARD', label: 'Command Center', icon: <LayoutDashboard className="w-4 h-4" /> },
+  { id: 'UNIVERSAL_TASKS', label: 'Universal Tasks', icon: <ListTodo className="w-4 h-4" /> },
   { id: 'DESKTOP', label: 'Desktop Control', icon: <Monitor className="w-4 h-4" /> },
   { id: 'DEV_STUDIO', label: 'AI Dev Studio', icon: <Code2 className="w-4 h-4" /> },
   { id: 'SYSTEM_HEALTH', label: 'System Health', icon: <Activity className="w-4 h-4" /> },

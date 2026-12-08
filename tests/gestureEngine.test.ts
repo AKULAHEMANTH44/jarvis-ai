@@ -410,4 +410,56 @@ describe('GestureEngine Phase 2 Technical Validation', () => {
     expect(resumed.activeGesture).toBe('SPHERE_ROTATE');
     expect(resumed.sphericalRotationDelta!.y).toBeLessThan(0);
   });
+
+  it('detects SWIPE_UP on rapid upward hand movement and enforces cooldown', () => {
+    engine.updateCalibration({ smoothingFactor: 1.0, swipeSensitivity: 0.055 });
+
+    // Initial hand position
+    engine.processResults(createMockResult([createMockLandmarks({ isOpenPalm: true, offsetY: 0.1 })]), 1000);
+
+    // Rapid upward flick (-Y exceeds swipeSensitivity)
+    const swipeUpRes = engine.processResults(
+      createMockResult([createMockLandmarks({ isOpenPalm: true, offsetY: -0.02 })]),
+      1033
+    );
+    expect(swipeUpRes.activeGesture).toBe('SWIPE_UP');
+    expect(swipeUpRes.description).toMatch(/swipe up/i);
+
+    // Within 500ms cooldown -> must not re-trigger SWIPE_UP
+    const cooldownRes = engine.processResults(
+      createMockResult([createMockLandmarks({ isOpenPalm: true, offsetY: -0.15 })]),
+      1100
+    );
+    expect(cooldownRes.activeGesture).not.toBe('SWIPE_UP');
+
+    // After 500ms cooldown -> triggers again
+    engine.processResults(createMockResult([createMockLandmarks({ isOpenPalm: true, offsetY: 0.1 })]), 1550);
+    const secondSwipe = engine.processResults(
+      createMockResult([createMockLandmarks({ isOpenPalm: true, offsetY: -0.02 })]),
+      1583
+    );
+    expect(secondSwipe.activeGesture).toBe('SWIPE_UP');
+  });
+
+  it('prefers horizontal SWIPE_RIGHT over SWIPE_UP when X velocity dominates and suppresses SWIPE_UP during pinch', () => {
+    engine.updateCalibration({ smoothingFactor: 1.0, swipeSensitivity: 0.055 });
+
+    // Diagonal swipe with stronger +X than -Y -> SWIPE_RIGHT
+    engine.processResults(createMockResult([createMockLandmarks({ offsetX: 0, offsetY: 0.1 })]), 100);
+    const diagRes = engine.processResults(
+      createMockResult([createMockLandmarks({ offsetX: 0.14, offsetY: 0.02 })]),
+      133
+    );
+    expect(diagRes.activeGesture).toBe('SWIPE_RIGHT');
+
+    // Pinched hand moving rapidly upward -> must stay MOVE_PINCHED, not SWIPE_UP
+    const pinchEngine = new GestureEngine();
+    pinchEngine.updateCalibration({ smoothingFactor: 1.0, swipeSensitivity: 0.055 });
+    pinchEngine.processResults(createMockResult([createMockLandmarks({ isPinching: true, offsetY: 0.1 })]), 100);
+    const pinchUp = pinchEngine.processResults(
+      createMockResult([createMockLandmarks({ isPinching: true, offsetY: -0.05 })]),
+      133
+    );
+    expect(pinchUp.activeGesture).not.toBe('SWIPE_UP');
+  });
 });
