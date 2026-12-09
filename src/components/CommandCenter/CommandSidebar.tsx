@@ -17,12 +17,14 @@ import {
   Camera,
   Hand,
   Code2,
-  Activity
+  Activity,
+  Globe
 } from 'lucide-react';
 import { audioService } from '../../services/soundFx';
 
 export type CommandCenterNavId =
   | 'DASHBOARD'
+  | 'ONLINE_PLATFORM'
   | 'UNIVERSAL_TASKS'
   | 'DESKTOP'
   | 'DEV_STUDIO'
@@ -55,6 +57,7 @@ interface CommandSidebarProps {
 
 const NAV_ITEMS: { id: CommandCenterNavId; label: string; icon: React.ReactNode; badge?: number }[] = [
   { id: 'DASHBOARD', label: 'Command Center', icon: <LayoutDashboard className="w-4 h-4" /> },
+  { id: 'ONLINE_PLATFORM', label: 'Cloud Platform', icon: <Globe className="w-4 h-4" /> },
   { id: 'UNIVERSAL_TASKS', label: 'Universal Tasks', icon: <ListTodo className="w-4 h-4" /> },
   { id: 'DESKTOP', label: 'Desktop Control', icon: <Monitor className="w-4 h-4" /> },
   { id: 'DEV_STUDIO', label: 'AI Dev Studio', icon: <Code2 className="w-4 h-4" /> },

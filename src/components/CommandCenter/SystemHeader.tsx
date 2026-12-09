@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Search, Bell, Settings, ShieldCheck, User, Volume2, VolumeX, Maximize2, Minimize2 } from 'lucide-react';
+import { Search, Bell, Settings, ShieldCheck, User, Volume2, VolumeX, Maximize2, Minimize2, Globe } from 'lucide-react';
 import { audioService } from '../../services/soundFx';
 import { IntelligenceStatus } from '../../types/assistant';
 
@@ -11,6 +11,7 @@ interface SystemHeaderProps {
   onOpenAIConfig: () => void;
   onOpenPermissions: () => void;
   onOpenHealth?: () => void;
+  onOpenOnlinePlatform?: () => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
 }
@@ -23,6 +24,7 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
   onOpenAIConfig,
   onOpenPermissions,
   onOpenHealth,
+  onOpenOnlinePlatform,
   searchQuery,
   onSearchChange
 }) => {
@@ -126,6 +128,21 @@ export const SystemHeader: React.FC<SystemHeaderProps> = ({
 
       {/* Utilities & Operator Profile */}
       <div className="flex items-center gap-2.5">
+        {onOpenOnlinePlatform && (
+          <button
+            type="button"
+            onClick={() => {
+              audioService.playChirp(1350);
+              onOpenOnlinePlatform();
+            }}
+            aria-label="Open Universal Cloud Platform"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-cyan-400/45 bg-cyan-500/15 hover:bg-cyan-500/25 text-xs font-orbitron text-cyan-100 transition-colors"
+          >
+            <Globe className="w-3.5 h-3.5 text-cyan-300" />
+            <span className="hidden sm:inline">CLOUD</span>
+          </button>
+        )}
+
         {/* Notifications / Permissions */}
         <button
           type="button"

@@ -15,6 +15,7 @@ from .base import (
     RuntimeUnavailableError,
     StreamChunk,
 )
+from .central_inference_runtime import CentralInferenceRuntime
 from .llama_cpp_runtime import LlamaCppRuntime
 from .llama_server_runtime import LlamaServerRuntime
 
@@ -32,6 +33,7 @@ __all__ = [
     "RuntimeAvailability",
     "RuntimeUnavailableError",
     "StreamChunk",
+    "CentralInferenceRuntime",
     "LlamaCppRuntime",
     "LlamaServerRuntime",
 ]

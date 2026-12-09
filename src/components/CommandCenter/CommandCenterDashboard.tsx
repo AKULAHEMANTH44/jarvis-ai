@@ -18,6 +18,7 @@ import { SystemHealthPanel } from './SystemHealthPanel';
 import { LocalBrainPanel } from './LocalBrainPanel';
 import { UniversalTaskCenterPanel } from './UniversalTaskCenterPanel';
 import { VoiceCommandDock } from './VoiceCommandDock';
+import { UniversalPlatformWorkspace } from '../Platform/UniversalPlatformWorkspace';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { HologramSceneManager } from '../../three/HologramScene';
 import {
@@ -145,7 +146,12 @@ export const CommandCenterDashboard: React.FC<CommandCenterDashboardProps> = ({
   isFocusMode,
   onToggleFocus
 }) => {
-  const [activeNav, setActiveNav] = useState<CommandCenterNavId>('DASHBOARD');
+  const [activeNav, setActiveNav] = useState<CommandCenterNavId>(() => {
+    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('cloud') === '1') {
+      return 'ONLINE_PLATFORM';
+    }
+    return 'DASHBOARD';
+  });
   const [searchQuery, setSearchQuery] = useState('');
 
   const handleNavSelect = (nav: CommandCenterNavId) => {
@@ -173,6 +179,7 @@ export const CommandCenterDashboard: React.FC<CommandCenterDashboardProps> = ({
         onOpenAIConfig={onOpenAIConfig}
         onOpenPermissions={onOpenPermissions}
         onOpenHealth={() => setActiveNav('SYSTEM_HEALTH')}
+        onOpenOnlinePlatform={() => setActiveNav('ONLINE_PLATFORM')}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
       />
@@ -197,7 +204,11 @@ export const CommandCenterDashboard: React.FC<CommandCenterDashboardProps> = ({
           data-hud-scroll-target="Command Center"
           className="flex-1 overflow-y-auto p-3.5 bg-[#02060c] space-y-3.5 no-scrollbar scroll-smooth"
         >
-          {activeNav === 'AI_CORE' ? (
+          {activeNav === 'ONLINE_PLATFORM' ? (
+            <ErrorBoundary name="Universal Online Platform" onNavigateHome={() => setActiveNav('DASHBOARD')}>
+              <UniversalPlatformWorkspace onClose={() => setActiveNav('DASHBOARD')} />
+            </ErrorBoundary>
+          ) : activeNav === 'AI_CORE' ? (
             <ErrorBoundary name="Local AI Brain" onNavigateHome={() => setActiveNav('DASHBOARD')}>
               <LocalBrainPanel onClose={() => setActiveNav('DASHBOARD')} />
             </ErrorBoundary>

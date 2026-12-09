@@ -13,6 +13,8 @@ def main() -> None:
         "ai_backend.app:app",
         host=cfg.host,
         port=cfg.port,
+        workers=1,
+        timeout_graceful_shutdown=30,
         reload=False,
         log_level="info",
     )

@@ -22,6 +22,7 @@ from .runtime.base import (
     RuntimeUnavailableError,
     StreamChunk,
 )
+from .runtime.central_inference_runtime import CentralInferenceRuntime
 from .runtime.llama_cpp_runtime import LlamaCppRuntime
 from .runtime.llama_server_runtime import LlamaServerRuntime
 from .security import PathSecurityError, resolve_model_path
@@ -46,6 +47,13 @@ class ModelManager:
             "llama_server": LlamaServerRuntime(
                 base_url=config.llama_server_url,
                 timeout_sec=config.llama_server_timeout_sec,
+            ),
+            "central": CentralInferenceRuntime(
+                endpoint_url=getattr(config, "central_ai_endpoint", ""),
+                default_model=getattr(config, "central_ai_model", "qwen2.5-3b-instruct"),
+                auth_token=getattr(config, "central_ai_auth_token", ""),
+                timeout_sec=getattr(config, "central_ai_timeout_sec", 60.0),
+                max_concurrent=getattr(config, "central_ai_max_concurrent", 4),
             ),
         }
         self._active_runtime_name: Optional[str] = None
@@ -98,15 +106,15 @@ class ModelManager:
                 )
             return rt
 
-        # Auto order: prefer in-process llama_cpp first, then loopback llama_server.
-        for name in ("llama_cpp", "llama_server", *self._runtimes.keys()):
+        # Auto order: prefer in-process llama_cpp first, then loopback llama_server, then central gateway.
+        for name in ("llama_cpp", "llama_server", "central", *self._runtimes.keys()):
             if name in self._runtimes and avail[name].available:
                 return self._runtimes[name]
 
         reasons = {k: v.reason for k, v in avail.items()}
         raise RuntimeUnavailableError(
-            "No local LLM inference runtime is available. Install 'llama-cpp-python' "
-            "or start a local loopback 'llama-server' instance.",
+            "No local or central self-hosted inference runtime is available. "
+            "Install 'llama-cpp-python', start 'llama-server', or configure CENTRAL_AI_ENDPOINT.",
             details={"runtimes": reasons},
         )
 
@@ -122,7 +130,7 @@ class ModelManager:
         chat_format: Optional[str] = None,
         force: bool = False,
     ) -> LoadedModelState:
-        """Validate, check memory headroom, and load a local GGUF model."""
+        """Validate, check memory headroom, and load a local GGUF model or attach a central runtime."""
         ctx = max(512, min(16384, n_ctx or self.config.n_ctx))
         threads = max(1, min(64, n_threads or self.config.n_threads))
         batch = max(32, min(2048, n_batch or self.config.n_batch))
@@ -134,7 +142,7 @@ class ModelManager:
             quant: Optional[str] = None
             size_mb: Optional[float] = None
 
-            if target_rt.name != "llama_server":
+            if target_rt.name not in ("llama_server", "central"):
                 try:
                     resolved = resolve_model_path(self.config.models_dir, model_id)
                 except PathSecurityError as exc:
@@ -183,7 +191,12 @@ class ModelManager:
                 size_mb = info.size_mb
                 canonical_id = info.id
             else:
-                canonical_id = model_id.strip() or "llama-server-active"
+                default_id = (
+                    getattr(self.config, "central_ai_model", "central-open-weight")
+                    if target_rt.name == "central"
+                    else "llama-server-active"
+                )
+                canonical_id = model_id.strip() or default_id
 
             # Unload any previously active runtime before loading the new model.
             if self._active_runtime_name and self._active_runtime_name != target_rt.name:

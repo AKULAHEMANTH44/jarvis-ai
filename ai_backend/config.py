@@ -13,13 +13,12 @@ from pathlib import Path
 from typing import List, Literal
 from urllib.parse import urlparse
 
-RuntimeKind = Literal["auto", "llama_cpp", "llama_server"]
+RuntimeKind = Literal["auto", "llama_cpp", "llama_server", "central"]
 
 DEFAULT_SYSTEM_PROMPT = (
-    "You are J.A.R.V.I.S., a local, offline-first AI assistant running directly on "
-    "the user's computer. Provide accurate, clear, well-structured, and concise "
-    "answers. If you are uncertain or lack information (such as live internet data), "
-    "state that clearly rather than fabricating facts."
+    "You are J.A.R.V.I.S., a personal AI assistant running on infrastructure controlled "
+    "by the JARVIS operator. Provide accurate, clear, well-structured, and concise "
+    "answers. If you are uncertain or lack information, state that clearly rather than fabricating facts."
 )
 
 ALLOWED_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
@@ -96,9 +95,11 @@ class BackendConfig:
 
     host: str = "127.0.0.1"
     port: int = 8000
+    environment: str = "development"
     models_dir: Path = field(default_factory=lambda: (Path(__file__).resolve().parent / "models"))
     default_model: str = ""
     autoload_default: bool = False
+    background_autoload: bool = False
     runtime: RuntimeKind = "auto"
 
     # llama.cpp CPU inference parameters (tuned for i7-1185G7 / 16 GB RAM)
@@ -123,10 +124,21 @@ class BackendConfig:
     llama_server_url: str = "http://127.0.0.1:8080"
     llama_server_timeout_sec: float = 120.0
 
+    # Phase 17 Central Self-Hosted Inference & Platform Persistence (server-side only)
+    central_ai_endpoint: str = ""
+    central_ai_model: str = "qwen2.5-3b-instruct"
+    central_ai_auth_token: str = ""
+    central_ai_timeout_sec: float = 60.0
+    central_ai_max_concurrent: int = 4
+    database_url: str = "sqlite://./ai_backend/data/jarvis_platform.db"
+    redis_url: str = ""
+    object_storage_dir: Path = field(default_factory=lambda: (Path(__file__).resolve().parent / "data" / "object_storage"))
+    public_app_url: str = "http://localhost:3000"
+
     # Memory safety margin before loading a GGUF file
     min_free_ram_mb: int = 1024
 
-    # Security: explicit origin allowlist & optional local bearer token
+    # Security: explicit origin allowlist, payload bounds, HTTPS guard & bearer token
     allowed_origins: List[str] = field(
         default_factory=lambda: [
             "http://localhost:3000",
@@ -136,6 +148,9 @@ class BackendConfig:
         ]
     )
     auth_token: str = ""
+    require_https: bool = False
+    max_request_bytes: int = 2 * 1024 * 1024
+    admin_emails: List[str] = field(default_factory=list)
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
 
     @classmethod
@@ -146,7 +161,9 @@ class BackendConfig:
         models_dir = Path(raw_models_dir).expanduser().resolve() if raw_models_dir else (root / "models").resolve()
 
         raw_runtime = os.getenv("JARVIS_AI_RUNTIME", "auto").strip().lower()
-        runtime: RuntimeKind = raw_runtime if raw_runtime in ("auto", "llama_cpp", "llama_server") else "auto"
+        runtime: RuntimeKind = (
+            raw_runtime if raw_runtime in ("auto", "llama_cpp", "llama_server", "central") else "auto"
+        )
 
         raw_server_url = os.getenv("JARVIS_LLAMA_SERVER_URL", "http://127.0.0.1:8080").strip()
         if not is_loopback_url(raw_server_url):
@@ -155,20 +172,73 @@ class BackendConfig:
                 "(127.0.0.1, localhost, or ::1). External cloud endpoints are forbidden."
             )
 
-        raw_host = os.getenv("JARVIS_AI_HOST", "127.0.0.1").strip() or "127.0.0.1"
+        is_render = _env_bool("RENDER", False)
+        explicit_env = os.getenv("JARVIS_ENV", "").strip() or os.getenv("ENVIRONMENT", "").strip()
+        if explicit_env:
+            raw_env = explicit_env.lower()
+        elif is_render:
+            raw_env = "production"
+        else:
+            raw_env = os.getenv("NODE_ENV", "development").strip().lower()
+        environment = "production" if raw_env == "production" else "development"
+
+        raw_host = os.getenv("JARVIS_AI_HOST", "").strip()
+        if not raw_host:
+            raw_host = "0.0.0.0" if (is_render or environment == "production") else "127.0.0.1"
+
+        if is_render or not os.getenv("JARVIS_AI_PORT", "").strip():
+            port = _env_int("PORT", _env_int("JARVIS_AI_PORT", 8000, 1024, 65535), 1, 65535)
+        else:
+            port = _env_int("JARVIS_AI_PORT", 8000, 1024, 65535)
+
+        raw_public = os.getenv("PUBLIC_APP_URL", "").strip().rstrip("/")
         default_origins = [
             "http://localhost:3000",
             "http://127.0.0.1:3000",
             "http://localhost:5173",
             "http://127.0.0.1:5173",
         ]
+        if raw_public and raw_public.startswith(("http://", "https://")) and raw_public not in default_origins:
+            default_origins.append(raw_public)
+
+        merged_origins = _env_origins("CORS_ORIGINS", _env_origins("JARVIS_ALLOWED_ORIGINS", default_origins))
+        if raw_public and raw_public.startswith(("http://", "https://")) and raw_public not in merged_origins:
+            merged_origins.append(raw_public)
+
+        raw_admins = os.getenv("JARVIS_ADMIN_EMAILS", "").strip()
+        admin_emails = [e.strip().lower() for e in raw_admins.split(",") if e.strip()]
+
+        raw_storage_dir = os.getenv("OBJECT_STORAGE_DIR", "").strip()
+        storage_dir = (
+            Path(raw_storage_dir).expanduser().resolve()
+            if raw_storage_dir
+            else (root / "data" / "object_storage").resolve()
+        )
+        central_endpoint = (
+            os.getenv("JARVIS_INFERENCE_WORKER_ENDPOINT", "").strip()
+            or os.getenv("CENTRAL_AI_ENDPOINT", "").strip()
+            or os.getenv("LOCAL_LLM_ENDPOINT", "").strip()
+        )
+        central_model = (
+            os.getenv("CENTRAL_AI_MODEL", "").strip()
+            or os.getenv("LOCAL_LLM_MODEL", "").strip()
+            or "qwen2.5-3b-instruct"
+        )
+        central_timeout_ms = _env_int(
+            "CENTRAL_AI_TIMEOUT_MS",
+            _env_int("LOCAL_LLM_TIMEOUT_MS", 60000, 3000, 300000),
+            3000,
+            300000,
+        )
 
         return cls(
             host=raw_host,
-            port=_env_int("JARVIS_AI_PORT", 8000, 1024, 65535),
+            port=port,
+            environment=environment,
             models_dir=models_dir,
             default_model=os.getenv("JARVIS_DEFAULT_MODEL", "").strip(),
             autoload_default=_env_bool("JARVIS_AUTOLOAD_MODEL", False),
+            background_autoload=_env_bool("JARVIS_BACKGROUND_AUTOLOAD", environment == "production"),
             runtime=runtime,
             n_ctx=_env_int("JARVIS_CTX_SIZE", 4096, 512, 16384),
             n_threads=_env_int("JARVIS_THREADS", _default_cpu_threads(), 1, 64),
@@ -186,8 +256,20 @@ class BackendConfig:
             max_sessions=_env_int("JARVIS_MAX_SESSIONS", 100, 5, 1000),
             llama_server_url=raw_server_url.rstrip("/"),
             llama_server_timeout_sec=_env_float("JARVIS_LLAMA_SERVER_TIMEOUT", 120.0, 5.0, 600.0),
+            central_ai_endpoint=central_endpoint.rstrip("/") if central_endpoint else "",
+            central_ai_model=central_model,
+            central_ai_auth_token=os.getenv("CENTRAL_AI_AUTH_TOKEN", "").strip(),
+            central_ai_timeout_sec=round(central_timeout_ms / 1000.0, 1),
+            central_ai_max_concurrent=_env_int("CENTRAL_AI_MAX_CONCURRENT", 4, 1, 64),
+            database_url=os.getenv("DATABASE_URL", "sqlite://./ai_backend/data/jarvis_platform.db").strip(),
+            redis_url=os.getenv("REDIS_URL", "").strip(),
+            object_storage_dir=storage_dir,
+            public_app_url=raw_public or "http://localhost:3000",
             min_free_ram_mb=_env_int("JARVIS_MIN_FREE_RAM_MB", 1024, 128, 8192),
-            allowed_origins=_env_origins("JARVIS_ALLOWED_ORIGINS", default_origins),
+            allowed_origins=merged_origins,
             auth_token=os.getenv("JARVIS_AI_AUTH_TOKEN", "").strip(),
+            require_https=_env_bool("JARVIS_REQUIRE_HTTPS", environment == "production"),
+            max_request_bytes=_env_int("JARVIS_MAX_REQUEST_BYTES", 2 * 1024 * 1024, 65536, 50 * 1024 * 1024),
+            admin_emails=admin_emails,
             system_prompt=os.getenv("JARVIS_SYSTEM_PROMPT", DEFAULT_SYSTEM_PROMPT).strip() or DEFAULT_SYSTEM_PROMPT,
         )

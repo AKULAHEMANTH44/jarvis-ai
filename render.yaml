@@ -1,0 +1,60 @@
+# Render Blueprint for JARVIS Central FastAPI Backend & API Gateway
+# Root directory: .
+# Secrets and deployment-specific URLs use sync: false so no credentials are committed.
+
+services:
+  - type: web
+    name: jarvis-central-backend
+    runtime: python
+    plan: starter
+    rootDir: .
+    buildCommand: pip install --upgrade pip && pip install -r ai_backend/requirements-render.txt
+    startCommand: uvicorn ai_backend.app:app --host 0.0.0.0 --port $PORT --workers 1 --timeout-graceful-shutdown 30
+    healthCheckPath: /api/ai/health
+    autoDeploy: true
+    disk:
+      name: jarvis-platform-data
+      mountPath: /var/data
+      sizeGB: 5
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.11"
+      - key: JARVIS_ENV
+        value: production
+      - key: JARVIS_AI_HOST
+        value: "0.0.0.0"
+      - key: JARVIS_AI_RUNTIME
+        value: central
+      - key: JARVIS_AUTOLOAD_MODEL
+        value: "true"
+      - key: JARVIS_BACKGROUND_AUTOLOAD
+        value: "true"
+      - key: JARVIS_REQUIRE_HTTPS
+        value: "true"
+      - key: JARVIS_MAX_REQUEST_BYTES
+        value: "2097152"
+      - key: DATABASE_URL
+        value: sqlite:////var/data/jarvis_platform.db
+      - key: OBJECT_STORAGE_DIR
+        value: /var/data/object_storage
+      - key: JARVIS_MODELS_DIR
+        value: /var/data/models
+      - key: CENTRAL_AI_MODEL
+        value: qwen2.5-3b-instruct
+      - key: CENTRAL_AI_TIMEOUT_MS
+        value: "60000"
+      - key: CENTRAL_AI_MAX_CONCURRENT
+        value: "4"
+      # Set these in the Render Dashboard (sync: false keeps secrets out of Git)
+      - key: PUBLIC_APP_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: JARVIS_AI_AUTH_TOKEN
+        sync: false
+      - key: CENTRAL_AI_ENDPOINT
+        sync: false
+      - key: CENTRAL_AI_AUTH_TOKEN
+        sync: false
+      - key: JARVIS_ADMIN_EMAILS
+        sync: false

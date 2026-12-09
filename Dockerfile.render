@@ -1,0 +1,38 @@
+# JARVIS Central FastAPI Backend — Production Render Container Image
+# Builds from repository root (.) using slim production Python dependencies.
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    JARVIS_ENV=production \
+    JARVIS_AI_HOST=0.0.0.0 \
+    JARVIS_AI_RUNTIME=central \
+    JARVIS_BACKGROUND_AUTOLOAD=true \
+    JARVIS_REQUIRE_HTTPS=true \
+    DATABASE_URL=sqlite:////var/data/jarvis_platform.db \
+    OBJECT_STORAGE_DIR=/var/data/object_storage \
+    JARVIS_MODELS_DIR=/var/data/models
+
+WORKDIR /app
+
+# Create non-root runtime user and persistent mount directory
+RUN groupadd --system jarvis && useradd --system --gid jarvis --create-home jarvis \
+    && mkdir -p /var/data/object_storage /var/data/models \
+    && chown -R jarvis:jarvis /app /var/data
+
+COPY ai_backend/requirements-render.txt /app/ai_backend/requirements-render.txt
+RUN python -m pip install --upgrade pip \
+    && pip install -r /app/ai_backend/requirements-render.txt
+
+COPY ai_backend /app/ai_backend
+RUN chown -R jarvis:jarvis /app/ai_backend
+
+USER jarvis
+
+EXPOSE 10000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD python -c "import os, urllib.request; port = os.getenv('PORT', '10000'); urllib.request.urlopen(f'http://127.0.0.1:{port}/api/ai/health', timeout=3)" || exit 1
+
+CMD ["sh", "-c", "uvicorn ai_backend.app:app --host 0.0.0.0 --port ${PORT:-10000} --workers 1 --timeout-graceful-shutdown 30"]

@@ -3,8 +3,10 @@ import { llmService } from './llmService.js';
 import { LLMChatRequest, LLMMode } from './types.js';
 import { desktopAutomationService } from './desktopAutomation.js';
 import { devStudioService } from './devStudioService.js';
+import { createPlatformRouter } from './platformRoutes.js';
 
 export const apiRouter = Router();
+apiRouter.use('/platform', createPlatformRouter());
 
 apiRouter.get('/health', (_req: Request, res: Response) => {
   res.json({

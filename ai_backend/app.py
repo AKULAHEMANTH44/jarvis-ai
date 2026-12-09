@@ -8,13 +8,18 @@ or:
 
 from __future__ import annotations
 
+import json
 import logging
+import threading
+import time
+import uuid
 from contextlib import asynccontextmanager
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel, Field
 
 from . import __service_name__, __version__
 from .api import (
@@ -24,6 +29,7 @@ from .api import (
     create_memory_router,
     create_model_router,
     create_multimodal_router,
+    create_platform_router,
     create_system_router,
     create_unified_router,
 )
@@ -38,12 +44,26 @@ from .devices.task_engine import TaskExecutionEngine
 from .memory_monitor import get_memory_snapshot
 from .model_registry import ModelRegistry
 from .multimodal.coordinator import MultimodalCoordinator
-from .runtime.base import LocalAIBackendError
+from .platform import SlidingWindowRateLimiter, TenantPlatformStore
+from .runtime.base import GenerationRequest, LocalAIBackendError
 from .schemas import ChatRequest, CreateConversationRequest, LoadModelRequest
-from .security import redact_secrets, verify_optional_bearer_token
+from .security import check_bearer_auth, redact_secrets
 from .service import LocalAIService
 
 logger = logging.getLogger("jarvis.ai_backend")
+
+
+class _OpenAIChatMessage(BaseModel):
+    role: str = Field(..., min_length=1, max_length=32)
+    content: str = Field(default="", max_length=64000)
+
+
+class _OpenAIChatCompletionsRequest(BaseModel):
+    model: Optional[str] = Field(default=None, max_length=128)
+    messages: List[_OpenAIChatMessage] = Field(..., min_length=1, max_length=64)
+    temperature: float = Field(default=0.4, ge=0.0, le=2.0)
+    max_tokens: int = Field(default=768, ge=16, le=4096)
+    stream: bool = True
 
 
 def create_app(config: Optional[BackendConfig] = None) -> FastAPI:
@@ -59,17 +79,34 @@ def create_app(config: Optional[BackendConfig] = None) -> FastAPI:
                 diag_svc.run_stale_state_cleanup()
         except Exception:
             pass
-        if cfg.autoload_default and cfg.default_model:
+
+        def _do_autoload() -> None:
             try:
-                loaded = service.model_manager.load_model(cfg.default_model)
+                if cfg.runtime == "central":
+                    loaded = service.model_manager.load_model(cfg.central_ai_model, runtime="central")
+                else:
+                    loaded = service.model_manager.load_model(cfg.default_model)
+                _app.state.autoload_status = "ready"
                 logger.info(
-                    "Autoloaded local model '%s' via runtime '%s' (n_ctx=%s).",
+                    "Autoloaded model '%s' via runtime '%s' (n_ctx=%s).",
                     loaded.model_id,
                     loaded.runtime_name,
                     loaded.n_ctx,
                 )
             except LocalAIBackendError as exc:
+                _app.state.autoload_status = f"skipped:{exc.code}"
                 logger.warning("Autoload skipped (%s): %s", exc.code, redact_secrets(exc.message))
+            except Exception as exc:
+                _app.state.autoload_status = "error"
+                logger.warning("Autoload failed unexpectedly: %s", redact_secrets(str(exc)))
+
+        if (cfg.autoload_default or cfg.runtime == "central") and (cfg.default_model or cfg.central_ai_model):
+            if cfg.background_autoload:
+                _app.state.autoload_status = "loading"
+                threading.Thread(target=_do_autoload, name="jarvis-model-autoload", daemon=True).start()
+            else:
+                _do_autoload()
+
         yield
         try:
             service.model_manager.unload_model()
@@ -89,10 +126,10 @@ def create_app(config: Optional[BackendConfig] = None) -> FastAPI:
             pass
 
     app = FastAPI(
-        title="JARVIS Local AI Backend",
+        title="JARVIS Central & Local AI Backend",
         description=(
-            "Independent, offline-first local language model inference service powered by "
-            "llama.cpp (GGUF). No external cloud AI API keys or internet access required."
+            "Self-hosted JARVIS FastAPI intelligence gateway and GGUF inference service. "
+            "No external cloud AI API keys required."
         ),
         version=__version__,
         lifespan=lifespan,
@@ -100,21 +137,80 @@ def create_app(config: Optional[BackendConfig] = None) -> FastAPI:
 
     app.state.config = cfg
     app.state.ai_service = service
+    app.state.autoload_status = "idle"
 
-    # Explicit localhost CORS allowlist — never wildcard '*'.
+    @app.middleware("http")
+    async def enforce_production_guards(request: Request, call_next):
+        path = request.url.path
+        raw_len = request.headers.get("content-length")
+        if raw_len:
+            try:
+                if int(raw_len) > cfg.max_request_bytes:
+                    return JSONResponse(
+                        status_code=413,
+                        content={
+                            "ok": False,
+                            "error": {
+                                "code": "PAYLOAD_TOO_LARGE",
+                                "message": f"Request exceeds maximum allowed size of {cfg.max_request_bytes} bytes.",
+                            },
+                        },
+                    )
+            except ValueError:
+                return JSONResponse(
+                    status_code=400,
+                    content={"ok": False, "error": {"code": "INVALID_CONTENT_LENGTH", "message": "Invalid Content-Length header."}},
+                )
+
+        if cfg.require_https and path not in ("/api/ai/health", "/api/v1/health"):
+            forwarded_proto = request.headers.get("x-forwarded-proto", "").strip().lower()
+            if forwarded_proto == "http":
+                return JSONResponse(
+                    status_code=426,
+                    content={
+                        "ok": False,
+                        "error": {
+                            "code": "HTTPS_REQUIRED",
+                            "message": "Plain HTTP requests are rejected in production; use HTTPS.",
+                        },
+                    },
+                )
+
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault("X-XSS-Protection", "0")
+        if "/auth/" in path:
+            response.headers.setdefault("Cache-Control", "no-store")
+        return response
+
+    # Explicit non-wildcard CORS allowlist.
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cfg.allowed_origins,
         allow_credentials=False,
-        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type", "Authorization", "Accept"],
+        allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "Authorization", "Accept", "X-Requested-With"],
     )
 
     def require_auth(authorization: Optional[str] = Header(default=None)) -> None:
-        if not verify_optional_bearer_token(cfg.auth_token, authorization):
+        allow_empty = cfg.environment != "production" and cfg.host in ("127.0.0.1", "localhost", "::1")
+        expected = cfg.auth_token or cfg.central_ai_auth_token
+        authorized, err_code = check_bearer_auth(
+            expected_token=expected,
+            authorization_header=authorization,
+            allow_empty_token=allow_empty,
+        )
+        if not authorized:
+            msg = (
+                "Server auth token is not configured for remote or production binding."
+                if err_code == "AUTH_NOT_CONFIGURED"
+                else "Invalid or missing bearer token."
+            )
             raise HTTPException(
                 status_code=401,
-                detail={"code": "UNAUTHORIZED", "message": "Invalid or missing bearer token."},
+                detail={"code": err_code, "message": msg},
             )
 
     @app.exception_handler(LocalAIBackendError)
@@ -146,15 +242,128 @@ def create_app(config: Optional[BackendConfig] = None) -> FastAPI:
         )
 
     @app.get("/api/ai/health")
+    @app.get("/api/v1/health")
     def health() -> Dict[str, Any]:
         loaded = service.model_manager.get_loaded_model()
         return {
             "ok": True,
             "service": __service_name__,
             "version": __version__,
-            "offline_independent": True,
+            "environment": cfg.environment,
+            "autoload_status": app.state.autoload_status,
+            "offline_independent": cfg.runtime != "central",
             "model_loaded": loaded is not None,
             "loaded_model_id": loaded.model_id if loaded else None,
+        }
+
+    @app.get("/health")
+    def central_inference_health() -> JSONResponse:
+        """Honest readiness check for CENTRAL_AI_ENDPOINT consumers (HTTP 200 only when inference worker / model ready)."""
+        if cfg.runtime == "central":
+            central_rt = service.model_manager._runtimes.get("central")
+            if central_rt:
+                avail = central_rt.check_availability()
+                if avail.available:
+                    return JSONResponse(
+                        status_code=200,
+                        content={
+                            "ok": True,
+                            "status": "ok",
+                            "model": central_rt._state.model_id if central_rt.is_loaded() else central_rt.default_model,
+                            "version": __version__,
+                            "model_loaded": True,
+                            "inference_worker_reachable": True,
+                        },
+                    )
+                return JSONResponse(
+                    status_code=503,
+                    content={
+                        "ok": False,
+                        "status": "unavailable",
+                        "model_loaded": False,
+                        "detail": avail.reason or "Central inference worker is unreachable.",
+                    },
+                )
+        loaded = service.model_manager.get_loaded_model()
+        if loaded is None:
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "ok": False,
+                    "status": "unavailable",
+                    "model_loaded": False,
+                    "autoload_status": app.state.autoload_status,
+                    "detail": "No central open-weight or GGUF model is loaded yet.",
+                },
+            )
+        return JSONResponse(
+            status_code=200,
+            content={
+                "ok": True,
+                "status": "ok",
+                "model": loaded.model_id,
+                "version": __version__,
+                "model_loaded": True,
+            },
+        )
+
+    @app.get("/v1/models", dependencies=[Depends(require_auth)])
+    def openai_list_models() -> Dict[str, Any]:
+        loaded = service.model_manager.get_loaded_model()
+        models = service.model_manager.list_local_models()
+        data = [{"id": m.model_id, "object": "model", "owned_by": "jarvis-self-hosted"} for m in models]
+        if loaded and all(d["id"] != loaded.model_id for d in data):
+            data.insert(0, {"id": loaded.model_id, "object": "model", "owned_by": "jarvis-self-hosted"})
+        return {"object": "list", "data": data}
+
+    @app.post("/v1/chat/completions", dependencies=[Depends(require_auth)])
+    def openai_chat_completions(payload: _OpenAIChatCompletionsRequest):
+        loaded = service.model_manager._require_loaded_runtime()
+        req_id = f"chatcmpl-{uuid.uuid4().hex[:12]}"
+        messages = [{"role": m.role, "content": m.content} for m in payload.messages]
+        gen_req = GenerationRequest(
+            messages=messages,
+            max_tokens=payload.max_tokens,
+            temperature=payload.temperature,
+        )
+        if payload.stream:
+            def _sse_stream():
+                created = int(time.time())
+                for chunk in service.model_manager.stream_generate(gen_req):
+                    if chunk.delta:
+                        frame = {
+                            "id": req_id,
+                            "object": "chat.completion.chunk",
+                            "created": created,
+                            "model": loaded.model_id,
+                            "choices": [{"index": 0, "delta": {"content": chunk.delta}, "finish_reason": None}],
+                        }
+                        yield f"data: {json.dumps(frame)}\n\n"
+                yield "data: [DONE]\n\n"
+
+            return StreamingResponse(
+                _sse_stream(),
+                media_type="text/event-stream",
+                headers={
+                    "Cache-Control": "no-cache",
+                    "Connection": "keep-alive",
+                    "X-Accel-Buffering": "no",
+                },
+            )
+
+        result = service.model_manager.generate(gen_req)
+        return {
+            "id": req_id,
+            "object": "chat.completion",
+            "created": int(time.time()),
+            "model": loaded.model_id,
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": result.text},
+                    "finish_reason": result.finish_reason or "stop",
+                }
+            ],
         }
 
     @app.get("/api/ai/status", dependencies=[Depends(require_auth)])
@@ -348,6 +557,33 @@ def create_app(config: Optional[BackendConfig] = None) -> FastAPI:
     )
     app.state.diagnostics_backup = diagnostics_backup
     app.include_router(create_system_router(diagnostics_backup, require_auth))
+
+    platform_store = TenantPlatformStore(
+        db_path_or_url=cfg.database_url,
+        object_storage_dir=cfg.object_storage_dir,
+        admin_emails=cfg.admin_emails,
+    )
+    app.state.platform_store = platform_store
+    shared_auth_limiter = SlidingWindowRateLimiter(max_requests=30, window_sec=60.0)
+    shared_chat_limiter = SlidingWindowRateLimiter(max_requests=40, window_sec=60.0)
+    app.include_router(
+        create_platform_router(
+            platform_store,
+            service.model_manager,
+            auth_limiter=shared_auth_limiter,
+            chat_limiter=shared_chat_limiter,
+            prefix="/api/ai/platform",
+        )
+    )
+    app.include_router(
+        create_platform_router(
+            platform_store,
+            service.model_manager,
+            auth_limiter=shared_auth_limiter,
+            chat_limiter=shared_chat_limiter,
+            prefix="/api/v1/platform",
+        )
+    )
 
     return app
 

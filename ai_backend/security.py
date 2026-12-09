@@ -124,6 +124,43 @@ def verify_optional_bearer_token(expected_token: str, authorization_header: Opti
     return hmac.compare_digest(parts[1].strip(), expected_token)
 
 
+def check_bearer_auth(
+    expected_token: str,
+    authorization_header: Optional[str],
+    allow_empty_token: bool = False,
+) -> Tuple[bool, str]:
+    """Validate Bearer authentication, failing closed when *allow_empty_token* is False.
+
+    Returns ``(is_authorized, error_code)``.
+    """
+    if not expected_token:
+        if allow_empty_token:
+            return True, "OK"
+        return False, "AUTH_NOT_CONFIGURED"
+    if not authorization_header:
+        return False, "UNAUTHORIZED"
+    parts = authorization_header.strip().split(" ", 1)
+    if len(parts) != 2 or parts[0].lower() != "bearer":
+        return False, "UNAUTHORIZED"
+    if hmac.compare_digest(parts[1].strip(), expected_token):
+        return True, "OK"
+    return False, "UNAUTHORIZED"
+
+
+def verify_strict_bearer_token(
+    expected_token: str,
+    authorization_header: Optional[str],
+    allow_empty_token: bool = False,
+) -> bool:
+    """Boolean wrapper around :func:`check_bearer_auth`."""
+    ok, _ = check_bearer_auth(
+        expected_token=expected_token,
+        authorization_header=authorization_header,
+        allow_empty_token=allow_empty_token,
+    )
+    return ok
+
+
 def redact_secrets(text: str) -> str:
     """Replace common API key / token patterns before logging."""
     redacted = text

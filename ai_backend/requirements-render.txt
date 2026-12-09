@@ -1,0 +1,19 @@
+# JARVIS Central FastAPI Backend — Slim Production Dependencies for Render
+# Keeps Render container builds fast and under 512 MB build memory by excluding
+# source-compiled llama-cpp-python C++ toolchains and local desktop-only packages.
+# Central AI inference uses runtime=central -> private self-hosted GGUF/llama-server worker.
+
+fastapi>=0.115.0,<1.0.0
+uvicorn[standard]>=0.30.0,<1.0.0
+pydantic>=2.7.0,<3.0.0
+psutil>=6.0.0,<7.0.0
+httpx>=0.27.0,<1.0.0
+
+# Managed PostgreSQL driver support (ready for Render PostgreSQL connection strings)
+psycopg[binary]>=3.2.0,<4.0.0
+
+# Professional document generation (PDF, DOCX, XLSX, PPTX)
+reportlab>=4.2.0,<5.0.0
+python-docx>=1.1.0,<2.0.0
+openpyxl>=3.1.0,<4.0.0
+python-pptx>=1.0.0,<2.0.0
