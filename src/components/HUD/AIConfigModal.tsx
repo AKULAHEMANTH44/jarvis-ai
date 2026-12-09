@@ -122,14 +122,14 @@ export const AIConfigModal: React.FC<AIConfigModalProps> = ({ isOpen, onClose })
                   <div className="flex items-center justify-between">
                     <span className="font-orbitron text-[11px] text-cyan-300 flex items-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-                      <span>SECURE FULL-STACK BACKEND (GEMINI + GROQ)</span>
+                      <span>HYBRID / OPTIONAL CLOUD BACKEND (LOCAL + CLOUD)</span>
                     </span>
-                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-500/40 text-emerald-400 font-bold">
-                      RECOMMENDED
+                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-cyan-950 border border-cyan-500/40 text-cyan-300 font-bold">
+                      OPTIONAL
                     </span>
                   </div>
                   <span className="text-[9px] text-cyan-300/80 font-normal mt-0.5">
-                    Server-Side Keys • Gemini 4 Hydrogen Primary • Groq LLaMA 3.3 Auto-Fallback
+                    Express Orchestrator • Respects LOCAL_ONLY by default unless optional cloud keys are configured
                   </span>
                 </button>
 
@@ -151,8 +151,8 @@ export const AIConfigModal: React.FC<AIConfigModalProps> = ({ isOpen, onClose })
                       : 'border-cyan-500/30 bg-black/50 text-cyan-400/80 hover:bg-cyan-950/40'
                   }`}
                 >
-                  <span className="font-orbitron text-[11px]">LOCAL AUTONOMOUS</span>
-                  <span className="text-[9px] text-emerald-400 font-normal">100% On-Device • Zero Network</span>
+                  <span className="font-orbitron text-[11px]">LOCAL AUTONOMOUS (DEFAULT)</span>
+                  <span className="text-[9px] text-emerald-400 font-normal">Local Python Brain (GGUF) + Zero Network</span>
                 </button>
 
                 {/* 3. OpenAI Direct */}
@@ -397,7 +397,7 @@ export const AIConfigModal: React.FC<AIConfigModalProps> = ({ isOpen, onClose })
             <div className="p-2.5 bg-cyan-950/30 border border-cyan-500/20 rounded flex items-start space-x-2 text-[10px]">
               <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <p className="text-cyan-300/80 leading-relaxed">
-                <strong className="text-white">Security Architecture:</strong> The secure backend reads keys from server environment variables (<code className="text-cyan-300">server/.env</code>) via <code className="text-cyan-300">GEMINI_API_KEY</code> and <code className="text-cyan-300">GROQ_API_KEY</code>. Client browsers never receive or persist credentials.
+                <strong className="text-white">Security Architecture:</strong> JARVIS runs local-first (<code className="text-cyan-300">DEFAULT_LLM_MODE=LOCAL_ONLY</code>) via the Python Local AI Brain. Optional cloud adapters read server environment variables (<code className="text-cyan-300">server/.env</code>) only when explicitly enabled. Client browsers never receive or persist server credentials.
               </p>
             </div>
 

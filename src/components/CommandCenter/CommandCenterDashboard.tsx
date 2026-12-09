@@ -247,6 +247,7 @@ export const CommandCenterDashboard: React.FC<CommandCenterDashboardProps> = ({
                     isCameraActive={isCameraActive}
                     provider={intelligenceState.lastProviderUsed}
                     hasApiKey={hasProviderKey}
+                    overallHealth={overallHealth}
                     onOpenAIConfig={onOpenAIConfig}
                     onOpenMemory={onOpenMemory}
                     onToggleCamera={onToggleCamera}

@@ -24,6 +24,7 @@ import {
 } from '../../services/permissionPolicy';
 import { PermissionGrantDecision } from '../../types/assistant';
 import { audioService } from '../../services/soundFx';
+import { localBrainClient } from '../../services/localBrainClient';
 
 interface SystemHealthPanelProps {
   hasActiveSceneManager: boolean;
@@ -66,6 +67,8 @@ export const SystemHealthPanel: React.FC<SystemHealthPanelProps> = ({
 }) => {
   const [health, setHealth] = useState<SystemHealthSnapshot>(() => systemHealthService.getSnapshot());
   const [policyTick, setPolicyTick] = useState(0);
+  const [maintenanceStatus, setMaintenanceStatus] = useState<string | null>(null);
+  const [maintenanceBusy, setMaintenanceBusy] = useState<boolean>(false);
 
   useEffect(() => {
     const unsubHealth = systemHealthService.subscribe(() => {
@@ -84,6 +87,76 @@ export const SystemHealthPanel: React.FC<SystemHealthPanelProps> = ({
   const handleReprobe = () => {
     audioService.playChirp(1350);
     void systemHealthService.probeAll({ hasActiveSceneManager, probeBackend: true });
+  };
+
+  const triggerJsonDownload = (filename: string, data: unknown) => {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportDiagnostics = async () => {
+    setMaintenanceBusy(true);
+    try {
+      const backendDiag = await localBrainClient.getSystemDiagnostics();
+      const payload = {
+        exported_at: new Date().toISOString(),
+        frontend_health: systemHealthService.getSnapshot(),
+        python_backend_diagnostics: backendDiag || {
+          reachable: false,
+          note: 'Python Local AI Backend was unreachable during diagnostic export.'
+        }
+      };
+      triggerJsonDownload(`jarvis_diagnostics_${Date.now()}.json`, payload);
+      setMaintenanceStatus(
+        backendDiag
+          ? 'Exported full frontend + Python backend diagnostic report (secret-free).'
+          : 'Exported frontend health snapshot (Python backend offline).'
+      );
+    } finally {
+      setMaintenanceBusy(false);
+    }
+  };
+
+  const handleExportBackup = async () => {
+    setMaintenanceBusy(true);
+    try {
+      const res = await localBrainClient.exportSystemBackup({
+        include_memories: true,
+        include_checkpoints: true,
+        include_config: true
+      });
+      if (!res.ok || !res.bundle) {
+        setMaintenanceStatus(res.error || 'Python backend unavailable for backup export.');
+        return;
+      }
+      triggerJsonDownload(`jarvis_backup_${Date.now()}.json`, res.bundle);
+      setMaintenanceStatus('Exported secret-free JARVIS memory, checkpoint & config backup.');
+    } finally {
+      setMaintenanceBusy(false);
+    }
+  };
+
+  const handleRunCleanup = async () => {
+    setMaintenanceBusy(true);
+    try {
+      const res = await localBrainClient.runSystemCleanup();
+      if (!res) {
+        setMaintenanceStatus('Python backend offline — stale state cleanup skipped.');
+        return;
+      }
+      setMaintenanceStatus(
+        `Cleanup complete: ${String(res.expired_approvals_cleaned ?? 0)} expired approvals, ${String(res.removed_challenges ?? 0)} challenges, ${String(res.temp_media_files_removed ?? 0)} temp media files.`
+      );
+    } finally {
+      setMaintenanceBusy(false);
+    }
   };
 
   const approvedFolders = permissionPolicy.getApprovedFolders();
@@ -311,6 +384,51 @@ export const SystemHealthPanel: React.FC<SystemHealthPanelProps> = ({
             </div>
           )}
         </div>
+      </div>
+
+      {/* Backup, Recovery & Maintenance */}
+      <div className="p-3.5 rounded-xl border border-cyan-500/25 bg-[#02060c] space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-orbitron font-bold text-xs text-white tracking-wider">
+              DIAGNOSTICS, BACKUP & MAINTENANCE
+            </h3>
+            <p className="text-[10px] font-mono text-cyan-400/75">
+              Secret-free diagnostic reports, memory/checkpoint backups, and stale session/temp cleanup.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={maintenanceBusy}
+              onClick={() => void handleExportDiagnostics()}
+              className="px-2.5 py-1 rounded border border-cyan-400/50 bg-cyan-500/15 hover:bg-cyan-500/25 text-[10px] font-orbitron text-white disabled:opacity-50"
+            >
+              Export Diagnostics
+            </button>
+            <button
+              type="button"
+              disabled={maintenanceBusy}
+              onClick={() => void handleExportBackup()}
+              className="px-2.5 py-1 rounded border border-emerald-400/50 bg-emerald-500/15 hover:bg-emerald-500/25 text-[10px] font-orbitron text-emerald-200 disabled:opacity-50"
+            >
+              Export Safe Backup
+            </button>
+            <button
+              type="button"
+              disabled={maintenanceBusy}
+              onClick={() => void handleRunCleanup()}
+              className="px-2.5 py-1 rounded border border-amber-400/50 bg-amber-500/15 hover:bg-amber-500/25 text-[10px] font-orbitron text-amber-200 disabled:opacity-50"
+            >
+              Clean Stale State
+            </button>
+          </div>
+        </div>
+        {maintenanceStatus && (
+          <div className="p-2 rounded border border-cyan-500/25 bg-black/50 text-[10px] font-mono text-cyan-200">
+            {maintenanceStatus}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -148,32 +148,69 @@ jarvis.ai/
 
 ---
 
-## 🚀 Installation & Startup
+## 🚀 Installation & Startup (Phases 1–16)
 
 ### Prerequisites
 - **Node.js**: v18.0.0 or higher (v20+ recommended)
-- **Web Browser**: Chrome, Edge, Brave, or Firefox with WebGL and Webcam support.
+- **Python**: 3.10–3.12 (for the Local AI Brain in `ai_backend/`)
+- **Web Browser**: Chrome, Edge, Brave, or Firefox with WebGL and Webcam support
+- **Optional Desktop Wrapper**: Electron (`electron/main.cjs`, installed manually on Windows desktop targets)
 
-### 1. Install Dependencies
+### 1. Environment Configuration (Offline-First Defaults)
+Copy the example environment templates if you need custom overrides (no Gemini or Groq keys are required):
+- Root / Node Express (`server.ts`): copy `.env.example` (or `server/.env.example`) to `.env` — defaults to `PORT=3000` and `DEFAULT_LLM_MODE=LOCAL_ONLY`.
+- Python Local AI Brain (`ai_backend/`): see `ai_backend/.env.example` — defaults to `127.0.0.1:8000` and `JARVIS_AI_RUNTIME=auto`.
+
+### 2. Install Frontend & Express Dependencies
 ```bash
 npm install
 ```
 
-### 2. Run Unit Tests
+### 3. Set Up Python Local AI Brain (`ai_backend/`)
 ```bash
+python -m venv ai_backend/.venv
+# Windows PowerShell: .\ai_backend\.venv\Scripts\Activate.ps1
+# Linux/macOS:        source ai_backend/.venv/bin/activate
+pip install -r ai_backend/requirements.txt
+```
+Place a quantized `.gguf` model (e.g. `qwen2.5-3b-instruct-q4_k_m.gguf`) manually in `ai_backend/models/` (see `ai_backend/models/README.md`). JARVIS never auto-downloads multi-gigabyte weights and never silently falls back to cloud APIs when `DEFAULT_LLM_MODE=LOCAL_ONLY`.
+
+### 4. Start All Services
+- **Python Local AI Brain (`127.0.0.1:8000`)**:
+  - Windows: `ai_backend\start_windows.bat`
+  - Linux/macOS: `./ai_backend/start.sh`
+  - Manual: `python -m uvicorn ai_backend.app:app --host 127.0.0.1 --port 8000`
+- **Node Express + Vite React HUD (`http://localhost:3000`)**:
+  ```bash
+  npm run dev
+  ```
+- **Optional Electron Desktop Bridge** (after starting `npm run dev` on port `3000`, install Electron once on the target desktop and launch):
+  ```bash
+  npm install -D electron
+  npx electron electron/main.cjs
+  ```
+
+### 5. Reproducible Build & Test Commands
+```bash
+# TypeScript type-check & Vite production bundle
+npm run lint
+npm run build
+
+# Frontend & Node Express Vitest suite
 npm test
+
+# Python backend syntax & unit/integration suite
+python3 -m compileall -q ai_backend
+python3 -m unittest discover -s ai_backend/tests -p "test_*.py" -v
+
+# Cross-platform / Windows acceptance audit runner
+python3 ai_backend/scripts/windows_acceptance_audit.py --no-keep
 ```
 
-### 3. Start Development Server
-```bash
-npm run dev
-```
-Open your browser at `http://localhost:3000`.
-
-### 4. Build for Production
+### 6. Production Serve
 ```bash
 npm run build
-npm run preview
+NODE_ENV=production npm start
 ```
 
 ---

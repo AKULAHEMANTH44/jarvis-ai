@@ -16,8 +16,9 @@ import {
   Loader2,
   X
 } from 'lucide-react';
+import { localBrainClient } from '../../services/localBrainClient';
 
-const DEFAULT_AI_BACKEND_URL = 'http://127.0.0.1:8000';
+const DEFAULT_AI_BACKEND_URL = localBrainClient.getBaseUrl();
 
 const LIFECYCLE_STAGES = [
   'UNDERSTAND',

@@ -9,6 +9,7 @@ interface AICoreOverviewProps {
   isCameraActive: boolean;
   provider: string;
   hasApiKey: boolean;
+  overallHealth?: 'READY' | 'DEGRADED' | 'LIMITED';
   onOpenAIConfig: () => void;
   onOpenMemory: () => void;
   onToggleCamera?: () => void;
@@ -21,10 +22,18 @@ export const AICoreOverview: React.FC<AICoreOverviewProps> = ({
   isCameraActive,
   provider,
   hasApiKey,
+  overallHealth = 'LIMITED',
   onOpenAIConfig,
   onOpenMemory,
   onToggleCamera
 }) => {
+  const healthBadgeClass =
+    overallHealth === 'READY'
+      ? 'text-emerald-400'
+      : overallHealth === 'DEGRADED'
+      ? 'text-amber-400'
+      : 'text-cyan-300';
+
   return (
     <div className="bg-[#020814]/90 border border-cyan-500/30 rounded-xl p-3.5 flex flex-col space-y-3 shadow-[0_0_20px_rgba(0,240,255,0.1)]">
       <div className="flex items-center justify-between border-b border-cyan-500/20 pb-2">
@@ -32,7 +41,9 @@ export const AICoreOverview: React.FC<AICoreOverviewProps> = ({
           <Cpu className="w-4 h-4 text-cyan-400" />
           <span className="font-orbitron font-bold text-xs text-white tracking-wider">AI CORE OVERVIEW</span>
         </div>
-        <span className="font-mono text-[10px] text-emerald-400 font-semibold">99.8% HEALTH</span>
+        <span className={`font-mono text-[10px] font-semibold ${healthBadgeClass}`}>
+          {overallHealth === 'READY' ? 'SYSTEM READY' : overallHealth}
+        </span>
       </div>
 
       <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">

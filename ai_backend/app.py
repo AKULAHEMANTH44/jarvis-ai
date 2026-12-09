@@ -19,16 +19,20 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from . import __service_name__, __version__
 from .api import (
     create_chat_router,
+    create_ecosystem_router,
     create_health_router,
     create_memory_router,
     create_model_router,
     create_multimodal_router,
+    create_system_router,
     create_unified_router,
 )
 from .config import BackendConfig
 from .core.checkpoint_store import TaskCheckpointStore
+from .core.diagnostics_backup import SystemDiagnosticsAndBackupService
 from .core.intelligence_orchestrator import IntelligenceOrchestrator
 from .core.memory_store import SupportingMemoryStore
+from .devices.ecosystem import DeviceEcosystemManager
 from .devices.routes import create_devices_router
 from .devices.task_engine import TaskExecutionEngine
 from .memory_monitor import get_memory_snapshot
@@ -49,6 +53,12 @@ def create_app(config: Optional[BackendConfig] = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        try:
+            diag_svc = getattr(_app.state, "diagnostics_backup", None)
+            if diag_svc is not None:
+                diag_svc.run_stale_state_cleanup()
+        except Exception:
+            pass
         if cfg.autoload_default and cfg.default_model:
             try:
                 loaded = service.model_manager.load_model(cfg.default_model)
@@ -63,6 +73,12 @@ def create_app(config: Optional[BackendConfig] = None) -> FastAPI:
         yield
         try:
             service.model_manager.unload_model()
+        except Exception:
+            pass
+        try:
+            diag_svc = getattr(_app.state, "diagnostics_backup", None)
+            if diag_svc is not None:
+                diag_svc.run_stale_state_cleanup()
         except Exception:
             pass
         try:
@@ -320,6 +336,18 @@ def create_app(config: Optional[BackendConfig] = None) -> FastAPI:
     multimodal = MultimodalCoordinator(orchestrator)
     app.state.multimodal = multimodal
     app.include_router(create_multimodal_router(multimodal, require_auth))
+
+    ecosystem = DeviceEcosystemManager()
+    app.state.ecosystem = ecosystem
+    app.include_router(create_ecosystem_router(ecosystem, require_auth))
+
+    diagnostics_backup = SystemDiagnosticsAndBackupService(
+        orchestrator,
+        ecosystem=ecosystem,
+        multimodal=multimodal,
+    )
+    app.state.diagnostics_backup = diagnostics_backup
+    app.include_router(create_system_router(diagnostics_backup, require_auth))
 
     return app
 

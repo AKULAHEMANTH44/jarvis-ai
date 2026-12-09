@@ -21,6 +21,7 @@ import {
 import { UnifiedAssistantTab } from './UnifiedAssistantTab';
 import { MemoryCenterTab } from './MemoryCenterTab';
 import { MultimodalTab } from './MultimodalTab';
+import { DevicesCenterTab } from './DevicesCenterTab';
 
 interface ChatTurn {
   id: string;
@@ -64,7 +65,7 @@ export const LocalBrainPanel: React.FC<LocalBrainPanelProps> = ({ onClose }) => 
   const [prompt, setPrompt] = useState<string>('');
   const [isStreaming, setIsStreaming] = useState<boolean>(false);
   const [lastMetrics, setLastMetrics] = useState<LocalBrainMetrics | null>(null);
-  const [activeTab, setActiveTab] = useState<'chat' | 'planner' | 'registry' | 'memory' | 'multimodal'>('chat');
+  const [activeTab, setActiveTab] = useState<'chat' | 'planner' | 'registry' | 'memory' | 'multimodal' | 'devices'>('chat');
   const abortRef = useRef<AbortController | null>(null);
 
   const refresh = useCallback(async () => {
@@ -386,7 +387,8 @@ export const LocalBrainPanel: React.FC<LocalBrainPanelProps> = ({ onClose }) => 
                   { id: 'planner', label: 'Unified Plan & Tools' },
                   { id: 'registry', label: `Agents & Registry (${status?.available_tools_count ?? 0})` },
                   { id: 'memory', label: `Memory Center (${status?.memory_entries_count ?? 0})` },
-                  { id: 'multimodal', label: 'Multimodal' }
+                  { id: 'multimodal', label: 'Multimodal' },
+                  { id: 'devices', label: 'Devices Center' }
                 ] as const
               ).map((tab) => (
                 <button
@@ -406,7 +408,9 @@ export const LocalBrainPanel: React.FC<LocalBrainPanelProps> = ({ onClose }) => 
             <span>SESSION: {sessionId}</span>
           </div>
 
-          {activeTab === 'multimodal' ? (
+          {activeTab === 'devices' ? (
+            <DevicesCenterTab backendReachable={backendReachable} />
+          ) : activeTab === 'multimodal' ? (
             <MultimodalTab sessionId={sessionId} backendReachable={backendReachable} />
           ) : activeTab === 'memory' ? (
             <MemoryCenterTab backendReachable={backendReachable} />

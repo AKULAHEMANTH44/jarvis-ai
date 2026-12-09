@@ -86,6 +86,7 @@ class DevicePermissionManager:
         audit_log_path: Optional[Path] = None,
         approval_ttl_sec: float = 300.0,
         max_audit_entries: int = 500,
+        max_requests: int = 500,
     ) -> None:
         self._lock = threading.RLock()
         self._approved_roots: List[Path] = []
@@ -94,10 +95,48 @@ class DevicePermissionManager:
         self._audit_log_path = audit_log_path
         self.approval_ttl_sec = max(30.0, approval_ttl_sec)
         self.max_audit_entries = max(50, max_audit_entries)
+        self.max_requests = max(50, max_requests)
 
         if approved_roots:
             for root in approved_roots:
                 self.add_approved_root(root)
+
+    @staticmethod
+    def _normalize_target(target: str) -> str:
+        clean = redact_secrets((target or "").strip())
+        if not clean:
+            return ""
+        slashed = clean.replace("\\", "/")
+        while "//" in slashed:
+            slashed = slashed.replace("//", "/")
+        if len(slashed) > 1:
+            slashed = slashed.rstrip("/")
+        return os.path.normcase(slashed)
+
+    def cleanup_expired_requests(self) -> int:
+        """Expire stale pending/approved tokens and prune old terminal requests beyond max_requests."""
+        now = time.time()
+        changed = 0
+        with self._lock:
+            for req in self._requests.values():
+                if req.status in ("pending", "approved") and now > req.expires_at:
+                    req.status = "expired"
+                    req.approval_token = None
+                    changed += 1
+            if len(self._requests) > self.max_requests:
+                terminal = sorted(
+                    (
+                        r
+                        for r in self._requests.values()
+                        if r.status in ("consumed", "denied", "expired")
+                    ),
+                    key=lambda r: r.created_at,
+                )
+                overflow = len(self._requests) - self.max_requests
+                for req in terminal[:overflow]:
+                    self._requests.pop(req.request_id, None)
+                    changed += 1
+        return changed
 
     def add_approved_root(self, root: Path) -> Path:
         resolved = Path(root).expanduser().resolve()
@@ -215,6 +254,8 @@ class DevicePermissionManager:
         )
         with self._lock:
             self._requests[req.request_id] = req
+            if len(self._requests) > self.max_requests:
+                self.cleanup_expired_requests()
         self.record_audit(action.value, req.target, "pending_approval", req.reason)
         return req
 
@@ -255,7 +296,7 @@ class DevicePermissionManager:
         approval_token: Optional[str] = None,
         details: Optional[Dict[str, Any]] = None,
     ) -> None:
-        """Consume a valid single-use approval token, or raise ``ApprovalRequiredError``."""
+        """Consume a valid single-use approval token bound to action and target."""
         if not self.requires_approval(action):
             return
 
@@ -267,6 +308,7 @@ class DevicePermissionManager:
             )
 
         now = time.time()
+        norm_target = self._normalize_target(target)
         with self._lock:
             for req in self._requests.values():
                 if (
@@ -283,6 +325,16 @@ class DevicePermissionManager:
                         self.record_audit(action.value, target, "denied", "Approval action mismatch")
                         raise PermissionDeniedError(
                             f"Approval token was issued for '{req.action.value}', not '{action.value}'."
+                        )
+                    if self._normalize_target(req.target) != norm_target:
+                        self.record_audit(
+                            action.value,
+                            target,
+                            "denied",
+                            f"Approval target mismatch (issued for '{req.target}')",
+                        )
+                        raise PermissionDeniedError(
+                            f"Approval token target mismatch: token was issued for '{req.target}', not '{target}'."
                         )
                     # Single-use consumption
                     req.status = "consumed"

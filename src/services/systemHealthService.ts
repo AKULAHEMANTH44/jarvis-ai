@@ -2,6 +2,7 @@ import { BackendLLMStatusResponse } from '../types/assistant';
 import { contextualAI } from './contextualAI';
 import { devStudioService } from './devStudioService';
 import { handTrackingService } from './handTracking';
+import { localBrainClient, LocalBrainStatus } from './localBrainClient';
 import { permissionManager } from './permissionManager';
 import { ALL_CAPABILITY_IDS, permissionPolicy } from './permissionPolicy';
 import { speechService } from './speechService';
@@ -31,6 +32,7 @@ export interface SystemHealthSnapshot {
   overallStatus: 'READY' | 'DEGRADED' | 'LIMITED';
   subsystems: SubsystemHealthEntry[];
   backendStatus: BackendLLMStatusResponse | null;
+  localBrainStatus?: LocalBrainStatus | null;
 }
 
 export interface SystemHealthProbeOptions {
@@ -50,10 +52,10 @@ function createInitialSubsystems(): SubsystemHealthEntry[] {
     },
     {
       id: 'AI_PROVIDERS',
-      label: 'AI Providers (Gemini / Groq / Local)',
+      label: 'AI Providers (Local Brain / Optional Cloud)',
       status: 'UNTESTED',
       summary: 'Awaiting provider status check',
-      detail: 'Checks configured server keys and local autonomous fallback.',
+      detail: 'Probes Python Local AI Brain (127.0.0.1:8000) and optional cloud adapters.',
       checkedAt: null
     },
     {
@@ -157,6 +159,7 @@ export class SystemHealthService {
     const now = Date.now();
     const entries: SubsystemHealthEntry[] = [];
     let backendStatus: BackendLLMStatusResponse | null = null;
+    let localBrainStatus: LocalBrainStatus | null = null;
     let backendHealthy = false;
 
     // 1. Backend API (/api/health)
@@ -204,43 +207,73 @@ export class SystemHealthService {
       }
     }
 
-    // 2. AI Providers
+    // 2. AI Providers (Local Python AI Brain primary + optional cloud adapters)
     if (probeBackend && typeof fetch === 'function') {
-      backendStatus = await contextualAI.getBackendStatus();
+      const [nodeRes, pythonRes] = await Promise.all([
+        contextualAI.getBackendStatus(),
+        localBrainClient.getStatus()
+      ]);
+      backendStatus = nodeRes;
+      localBrainStatus = pythonRes;
     } else {
       backendStatus = contextualAI.getCachedBackendStatus();
     }
-    const geminiOk = backendStatus?.gemini?.status === 'connected';
-    const groqOk = backendStatus?.groq?.status === 'connected';
+
+    const activeMode = backendStatus?.mode || contextualAI.getConfig().backendMode || 'LOCAL_ONLY';
+    const localModelReady =
+      localBrainStatus?.mode === 'LOCAL_MODEL_READY' && Boolean(localBrainStatus.loaded_model);
+    const geminiOk = activeMode !== 'LOCAL_ONLY' && backendStatus?.gemini?.status === 'connected';
+    const groqOk = activeMode !== 'LOCAL_ONLY' && backendStatus?.groq?.status === 'connected';
     const volatileKey = contextualAI.hasApiKey();
-    if (geminiOk || groqOk || volatileKey) {
+
+    if (localModelReady && localBrainStatus?.loaded_model) {
+      entries.push({
+        id: 'AI_PROVIDERS',
+        label: 'AI Providers (Local Brain / Optional Cloud)',
+        status: 'AVAILABLE',
+        summary: `Local GGUF (${localBrainStatus.loaded_model.model_id})`,
+        detail: `Offline-first local inference ready via ${localBrainStatus.loaded_model.runtime_name} on 127.0.0.1:8000.`,
+        checkedAt: now
+      });
+    } else if (geminiOk || groqOk || volatileKey) {
       const activeNames: string[] = [];
       if (geminiOk) activeNames.push(`Gemini (${backendStatus?.gemini?.model || 'primary'})`);
       if (groqOk) activeNames.push(`Groq (${backendStatus?.groq?.model || 'fallback'})`);
       if (volatileKey) activeNames.push('Session Client Key');
       entries.push({
         id: 'AI_PROVIDERS',
-        label: 'AI Providers (Gemini / Groq / Local)',
+        label: 'AI Providers (Local Brain / Optional Cloud)',
         status: 'AVAILABLE',
         summary: activeNames.join(' + '),
-        detail: 'Cloud inference ready with JARVIS local autonomous intent fallback.',
+        detail: 'Optional cloud adapter active with local autonomous command routing.',
+        checkedAt: now
+      });
+    } else if (localBrainStatus) {
+      entries.push({
+        id: 'AI_PROVIDERS',
+        label: 'AI Providers (Local Brain / Optional Cloud)',
+        status: 'UNAVAILABLE',
+        summary: `Local Brain online — no GGUF loaded (${activeMode})`,
+        detail:
+          localBrainStatus.detail ||
+          'Place a .gguf model in ai_backend/models/ and load it via AI Core for full local LLM reasoning.',
         checkedAt: now
       });
     } else if (backendStatus) {
       entries.push({
         id: 'AI_PROVIDERS',
-        label: 'AI Providers (Gemini / Groq / Local)',
+        label: 'AI Providers (Local Brain / Optional Cloud)',
         status: 'UNAVAILABLE',
-        summary: 'No cloud API key configured (Local core active)',
-        detail: 'Configure GEMINI_API_KEY or GROQ_API_KEY in server/.env for cloud LLM responses.',
+        summary: `Local Brain offline (${activeMode})`,
+        detail: 'Start Python ai_backend (uvicorn ai_backend.app:app --host 127.0.0.1 --port 8000) and load a GGUF model.',
         checkedAt: now
       });
     } else {
       entries.push({
         id: 'AI_PROVIDERS',
-        label: 'AI Providers (Gemini / Groq / Local)',
+        label: 'AI Providers (Local Brain / Optional Cloud)',
         status: probeBackend ? 'UNAVAILABLE' : 'UNTESTED',
-        summary: probeBackend ? 'Provider status endpoint unreachable' : 'Provider status untested',
+        summary: probeBackend ? 'Local & provider backends unreachable' : 'Provider status untested',
         detail: 'Local deterministic command fallback remains active offline.',
         checkedAt: now
       });
@@ -442,7 +475,8 @@ export class SystemHealthService {
       probing: false,
       overallStatus,
       subsystems: entries,
-      backendStatus
+      backendStatus,
+      localBrainStatus
     };
     this.notify();
     return this.getSnapshot();

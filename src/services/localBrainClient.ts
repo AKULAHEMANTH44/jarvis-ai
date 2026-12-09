@@ -1135,6 +1135,302 @@ export class LocalBrainClient {
       return null;
     }
   }
+
+  // ---- Phase 15: Universal Device Ecosystem & Cross-Device Intelligence ----
+
+  public async createPairingChallenge(platform: string, deviceName: string): Promise<{ ok: boolean; challenge_id?: string; pairing_code?: string; expires_at?: number; error?: string }> {
+    try {
+      const res = await fetch(`${this.baseUrl}/api/ai/ecosystem/pairing/challenge`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ platform, device_name: deviceName })
+      });
+      const data = await res.json();
+      return res.ok && data.ok ? data : { ok: false, error: data?.detail?.message || 'Failed to create challenge.' };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Network error.' };
+    }
+  }
+
+  public async verifyPairing(payload: {
+    challenge_id: string;
+    pairing_code: string;
+    device_id: string;
+    name: string;
+    platform: string;
+    os_version?: string;
+    capabilities?: string[];
+  }): Promise<{ ok: boolean; device?: EcosystemDeviceRecord; session_token?: string; error?: string }> {
+    try {
+      const res = await fetch(`${this.baseUrl}/api/ai/ecosystem/pairing/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      return res.ok && data.ok ? data : { ok: false, error: data?.detail?.message || 'Pairing verification failed.' };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Network error.' };
+    }
+  }
+
+  public async getEcosystemDevices(): Promise<EcosystemDeviceRecord[]> {
+    try {
+      const res = await fetch(`${this.baseUrl}/api/ai/ecosystem/devices`);
+      if (!res.ok) return [];
+      const data = await res.json();
+      return (data.devices || []) as EcosystemDeviceRecord[];
+    } catch {
+      return [];
+    }
+  }
+
+  public async revokeEcosystemDevice(deviceId: string): Promise<boolean> {
+    try {
+      const res = await fetch(`${this.baseUrl}/api/ai/ecosystem/devices/${encodeURIComponent(deviceId)}/revoke`, {
+        method: 'POST'
+      });
+      const data = await res.json();
+      return res.ok && data.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  public async listEcosystemtasks(deviceId?: string): Promise<EcosystemTaskRecord[]> {
+    try {
+      const qs = deviceId ? `?device_id=${encodeURIComponent(deviceId)}` : '';
+      const res = await fetch(`${this.baseUrl}/api/ai/ecosystem/tasks${qs}`);
+      if (!res.ok) return [];
+      const data = await res.json();
+      return (data.tasks || []) as EcosystemTaskRecord[];
+    } catch {
+      return [];
+    }
+  }
+
+  public async listEcosystemTasks(deviceId?: string): Promise<EcosystemTaskRecord[]> {
+    return this.listEcosystemtasks(deviceId);
+  }
+
+  public async createEcosystemTask(payload: {
+    title: string;
+    originating_device_id: string;
+    execution_device_id: string;
+    payload?: Record<string, unknown>;
+    approval_token?: string;
+  }): Promise<EcosystemTaskRecord | null> {
+    try {
+      const res = await fetch(`${this.baseUrl}/api/ai/ecosystem/tasks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      return res.ok && data.ok ? (data.task as EcosystemTaskRecord) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  public async listEcosystemSync(scope?: string, scopeId?: string): Promise<EcosystemSyncRecord[]> {
+    try {
+      const params = new URLSearchParams();
+      if (scope) params.set('scope', scope);
+      if (scopeId) params.set('scope_id', scopeId);
+      const query = params.toString() ? `?${params.toString()}` : '';
+      const res = await fetch(`${this.baseUrl}/api/ai/ecosystem/sync${query}`);
+      if (!res.ok) return [];
+      const data = await res.json();
+      return (data.records || []) as EcosystemSyncRecord[];
+    } catch {
+      return [];
+    }
+  }
+
+  public async putEcosystemSync(payload: {
+    key: string;
+    scope: string;
+    scope_id: string;
+    data: Record<string, unknown>;
+    device_id?: string;
+    expected_version?: number;
+  }): Promise<{ ok: boolean; record?: EcosystemSyncRecord; error?: string }> {
+    try {
+      const res = await fetch(`${this.baseUrl}/api/ai/ecosystem/sync`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      return res.ok && data.ok ? data : { ok: false, error: data?.detail?.message || 'Sync put failed.' };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Network error.' };
+    }
+  }
+
+  public async getEcosystemAudit(limit = 30): Promise<Array<{ timestamp: number; action: string; device_id: string; details: string }>> {
+    try {
+      const res = await fetch(`${this.baseUrl}/api/ai/ecosystem/audit?limit=${encodeURIComponent(String(limit))}`);
+      if (!res.ok) return [];
+      const data = await res.json();
+      return data.audit_trail || [];
+    } catch {
+      return [];
+    }
+  }
+
+  public async recordEcosystemHeartbeat(
+    deviceId: string,
+    companionHeaders?: { token: string; timestamp: number; nonce: string }
+  ): Promise<boolean> {
+    try {
+      const headers: Record<string, string> = {};
+      if (companionHeaders) {
+        headers['X-Device-Id'] = deviceId;
+        headers['X-Device-Token'] = companionHeaders.token;
+        headers['X-Device-Timestamp'] = String(companionHeaders.timestamp);
+        headers['X-Device-Nonce'] = companionHeaders.nonce;
+      }
+      const res = await fetch(
+        `${this.baseUrl}/api/ai/ecosystem/devices/${encodeURIComponent(deviceId)}/heartbeat`,
+        { method: 'POST', headers }
+      );
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  public async getEcosystemDeviceCapabilities(deviceId: string): Promise<{
+    ok: boolean;
+    capabilities?: string[];
+    status?: string;
+  } | null> {
+    try {
+      const res = await fetch(
+        `${this.baseUrl}/api/ai/ecosystem/devices/${encodeURIComponent(deviceId)}/capabilities`
+      );
+      if (!res.ok) return null;
+      return await res.json();
+    } catch {
+      return null;
+    }
+  }
+
+  // ---- Phase 16: System Diagnostics, Backup, Recovery & Cleanup ----
+
+  public async getSystemDiagnostics(): Promise<Record<string, unknown> | null> {
+    try {
+      const res = await fetch(`${this.baseUrl}/api/ai/system/diagnostics`);
+      if (!res.ok) return null;
+      return await res.json();
+    } catch {
+      return null;
+    }
+  }
+
+  public async getSecretFreeConfigBackup(): Promise<Record<string, unknown> | null> {
+    try {
+      const res = await fetch(`${this.baseUrl}/api/ai/system/config-backup`);
+      if (!res.ok) return null;
+      const data = await res.json();
+      return (data.config || null) as Record<string, unknown> | null;
+    } catch {
+      return null;
+    }
+  }
+
+  public async exportSystemBackup(options: {
+    include_memories?: boolean;
+    include_checkpoints?: boolean;
+    include_config?: boolean;
+    project_id?: string;
+  } = {}): Promise<{ ok: boolean; saved_path?: string | null; bundle?: Record<string, unknown>; error?: string }> {
+    try {
+      const res = await fetch(`${this.baseUrl}/api/ai/system/backup/export`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          include_memories: options.include_memories ?? true,
+          include_checkpoints: options.include_checkpoints ?? true,
+          include_config: options.include_config ?? true,
+          project_id: options.project_id || null
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        return { ok: false, error: data?.detail?.message || `HTTP ${res.status}` };
+      }
+      return data;
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Python AI backend unreachable.' };
+    }
+  }
+
+  public async restoreSystemBackup(payload: {
+    bundle: Record<string, unknown>;
+    dry_run?: boolean;
+    confirm_overwrite?: boolean;
+    user_approved?: boolean;
+  }): Promise<{
+    ok: boolean;
+    dry_run?: boolean;
+    conflicts_detected?: boolean;
+    requires_overwrite_confirmation?: boolean;
+    conflicts?: Array<Record<string, unknown>>;
+    would_create_memories?: number;
+    would_overwrite_memories?: number;
+    would_create_projects?: number;
+    restored_memories?: number;
+    restored_projects?: number;
+    restored_checkpoints?: number;
+    message?: string;
+    error?: string;
+  }> {
+    try {
+      const res = await fetch(`${this.baseUrl}/api/ai/system/backup/restore`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          bundle: payload.bundle,
+          dry_run: payload.dry_run ?? true,
+          confirm_overwrite: payload.confirm_overwrite ?? false,
+          user_approved: payload.user_approved ?? true
+        })
+      });
+      const data = await res.json();
+      if (res.status === 409) {
+        return { ok: false, ...(data?.detail || data) };
+      }
+      if (!res.ok) {
+        return { ok: false, error: data?.detail?.message || `HTTP ${res.status}` };
+      }
+      return data;
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Python AI backend unreachable.' };
+    }
+  }
+
+  public async getRecoveryBriefs(limit = 30): Promise<Record<string, unknown> | null> {
+    try {
+      const res = await fetch(`${this.baseUrl}/api/ai/system/recovery?limit=${encodeURIComponent(String(limit))}`);
+      if (!res.ok) return null;
+      return await res.json();
+    } catch {
+      return null;
+    }
+  }
+
+  public async runSystemCleanup(): Promise<Record<string, unknown> | null> {
+    try {
+      const res = await fetch(`${this.baseUrl}/api/ai/system/cleanup`, { method: 'POST' });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch {
+      return null;
+    }
+  }
 }
 
 export interface MemoryRecord {
@@ -1410,6 +1706,43 @@ export interface MultimodalReasonResponse {
   local_only: boolean;
   cloud_fallback_used: boolean;
   generated_by_local_model: boolean;
+}
+
+export interface EcosystemDeviceRecord {
+  device_id: string;
+  name: string;
+  platform: string;
+  os_version: string;
+  status: string;
+  paired_at: number;
+  last_health_check_at: number;
+  revoked: boolean;
+  capabilities: string[];
+  metadata: Record<string, unknown>;
+}
+
+export interface EcosystemTaskRecord {
+  task_id: string;
+  title: string;
+  originating_device_id: string;
+  execution_device_id: string;
+  status: string;
+  payload: Record<string, unknown>;
+  result: Record<string, unknown> | null;
+  approval_token: string | null;
+  created_at: number;
+  updated_at: number;
+  version: number;
+}
+
+export interface EcosystemSyncRecord {
+  key: string;
+  scope: string;
+  scope_id: string;
+  data: Record<string, unknown>;
+  version: number;
+  updated_at: number;
+  device_id: string;
 }
 
 export const localBrainClient = new LocalBrainClient();
