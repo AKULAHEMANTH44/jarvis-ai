@@ -1,9 +1,12 @@
 {
   "compilerOptions": {
-    "composite": true,
+    "target": "ES2022",
+    "composite": false,
+    "noEmit": true,
     "skipLibCheck": true,
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
     "allowSyntheticDefaultImports": true
   },
   "include": ["vite.config.ts", "server.ts", "server/**/*"]

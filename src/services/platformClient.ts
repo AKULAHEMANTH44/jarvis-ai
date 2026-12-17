@@ -7,17 +7,31 @@
  */
 
 export interface CentralModelStatusInfo {
-  status: 'READY' | 'UNAVAILABLE' | 'NOT_CONFIGURED';
+  status: 'READY' | 'UNAVAILABLE' | 'NOT_CONFIGURED' | 'MODEL_UNAVAILABLE';
   modelId: string;
   runtime: string;
   detail: string;
   checkedAt?: number;
 }
 
+export interface PlatformStorageNotice {
+  storageMode?: string;
+  storage_mode?: string;
+  persistent?: boolean;
+  ephemeral?: boolean;
+  longTermMemoryAvailable?: boolean;
+  long_term_memory_available?: boolean;
+  permanentFileStorageAvailable?: boolean;
+  permanent_file_storage_available?: boolean;
+  warning?: string | null;
+}
+
 export interface PlatformStatusResponse {
   ok: boolean;
   platformMode: string;
+  aiReadiness?: string;
   centralModel: CentralModelStatusInfo;
+  storage?: PlatformStorageNotice;
   devicePairingRequiredForWeb: boolean;
   localInstallationRequired: boolean;
 }

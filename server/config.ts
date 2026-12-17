@@ -1,5 +1,9 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+
+export type PlatformStorageMode = 'FREE_DEMO' | 'postgresql' | 'persistent_disk' | 'local_disk';
 
 export interface ServerPlatformConfig {
   port: number;
@@ -19,6 +23,9 @@ export interface ServerPlatformConfig {
   objectStorageDir: string;
   objectStorageBucket: string | null;
   objectStorageEndpoint: string | null;
+  freeDemoMode: boolean;
+  storageMode: PlatformStorageMode;
+  storagePersistent: boolean;
   sessionSecret: string;
   sessionSecretEphemeral: boolean;
   cookieSigningSecret: string;
@@ -135,11 +142,48 @@ export function loadServerPlatformConfig(env: NodeJS.ProcessEnv = process.env): 
     : 'http://127.0.0.1:8000';
   const localBrainAuthToken = (env.LOCAL_BRAIN_AUTH_TOKEN || env.JARVIS_AI_AUTH_TOKEN || '').trim();
 
-  const databaseUrl = (env.DATABASE_URL || 'sqlite://./ai_backend/data/jarvis_platform.db').trim();
+  // Phase 17 Free-Tier / Ephemeral Storage Detection
+  const rawStorageMode = (env.JARVIS_STORAGE_MODE || '').trim().toUpperCase();
+  const explicitFreeDemo =
+    rawStorageMode === 'FREE_DEMO' || (env.JARVIS_FREE_DEMO || '').trim().toLowerCase() === 'true';
+  const rawDbUrl = (env.DATABASE_URL || '').trim();
+  const isPg = rawDbUrl.startsWith('postgresql://') || rawDbUrl.startsWith('postgres://');
+  const varDataMounted = fs.existsSync('/var/data');
+
+  let freeDemoMode = false;
+  let storageMode: PlatformStorageMode = 'local_disk';
+  let storagePersistent = true;
+
+  if (explicitFreeDemo || (isProduction && !isPg && !varDataMounted)) {
+    freeDemoMode = true;
+    storageMode = 'FREE_DEMO';
+    storagePersistent = false;
+  } else if (isPg) {
+    storageMode = 'postgresql';
+    storagePersistent = true;
+  } else if (varDataMounted && rawDbUrl.includes('/var/data')) {
+    storageMode = 'persistent_disk';
+    storagePersistent = true;
+  } else {
+    storageMode = 'local_disk';
+    storagePersistent = !isProduction;
+  }
+
+  const demoRoot = path.join(os.tmpdir(), 'jarvis_free_demo');
+  const databaseUrl = rawDbUrl
+    ? freeDemoMode && rawDbUrl.includes('/var/data')
+      ? `sqlite:///${path.join(demoRoot, 'jarvis_platform.db')}`
+      : rawDbUrl
+    : freeDemoMode
+      ? `sqlite:///${path.join(demoRoot, 'jarvis_platform.db')}`
+      : 'sqlite://./ai_backend/data/jarvis_platform.db';
   const redisUrl = (env.REDIS_URL || '').trim() || null;
 
-  const rawStorageDir = (env.OBJECT_STORAGE_DIR || './ai_backend/data/object_storage').trim();
-  const objectStorageDir = path.resolve(rawStorageDir);
+  const rawStorageDir = (env.OBJECT_STORAGE_DIR || '').trim();
+  const objectStorageDir =
+    freeDemoMode && (!rawStorageDir || rawStorageDir.startsWith('/var/data'))
+      ? path.join(demoRoot, 'object_storage')
+      : path.resolve(rawStorageDir || './ai_backend/data/object_storage');
   const objectStorageBucket = (env.OBJECT_STORAGE_BUCKET || '').trim() || null;
   const objectStorageEndpoint = (env.OBJECT_STORAGE_ENDPOINT || '').trim() || null;
 
@@ -167,6 +211,9 @@ export function loadServerPlatformConfig(env: NodeJS.ProcessEnv = process.env): 
     if (!centralAiEndpoint) {
       warnings.push('CENTRAL_AI_ENDPOINT is not configured; central inference routes will report model unavailable.');
     }
+    if (freeDemoMode) {
+      warnings.push('Running in FREE_DEMO ephemeral storage mode; temporary accounts, memories, and files disappear on restart or spin-down.');
+    }
   }
 
   return {
@@ -187,6 +234,9 @@ export function loadServerPlatformConfig(env: NodeJS.ProcessEnv = process.env): 
     objectStorageDir,
     objectStorageBucket,
     objectStorageEndpoint,
+    freeDemoMode,
+    storageMode,
+    storagePersistent,
     sessionSecret,
     sessionSecretEphemeral,
     cookieSigningSecret,

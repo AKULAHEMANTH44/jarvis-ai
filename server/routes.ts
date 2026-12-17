@@ -1,9 +1,9 @@
-import { Router, Request, Response } from 'express';
-import { llmService } from './llmService.js';
-import { LLMChatRequest, LLMMode } from './types.js';
-import { desktopAutomationService } from './desktopAutomation.js';
-import { devStudioService } from './devStudioService.js';
-import { createPlatformRouter } from './platformRoutes.js';
+import { Router, type Request, type Response } from 'express';
+import { llmService } from './llmService.ts';
+import type { LLMChatRequest, LLMMode } from './types.ts';
+import { desktopAutomationService } from './desktopAutomation.ts';
+import { devStudioService } from './devStudioService.ts';
+import { createPlatformRouter } from './platformRoutes.ts';
 
 export const apiRouter = Router();
 apiRouter.use('/platform', createPlatformRouter());

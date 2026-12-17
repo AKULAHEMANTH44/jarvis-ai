@@ -1,5 +1,5 @@
-import { ServerPlatformConfig, loadServerPlatformConfig } from './config.js';
-import { ChatMessage } from './types.js';
+import { type ServerPlatformConfig, loadServerPlatformConfig } from './config.ts';
+import type { ChatMessage } from './types.ts';
 
 export interface CentralModelHealthStatus {
   configured: boolean;

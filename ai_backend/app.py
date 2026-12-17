@@ -100,7 +100,12 @@ def create_app(config: Optional[BackendConfig] = None) -> FastAPI:
                 _app.state.autoload_status = "error"
                 logger.warning("Autoload failed unexpectedly: %s", redact_secrets(str(exc)))
 
-        if (cfg.autoload_default or cfg.runtime == "central") and (cfg.default_model or cfg.central_ai_model):
+        if cfg.runtime == "central" and not cfg.central_ai_endpoint:
+            _app.state.autoload_status = "disabled_free_gateway"
+            logger.info(
+                "Central AI gateway started in no-model mode (no inference worker configured; skipping GGUF scan)."
+            )
+        elif (cfg.autoload_default or cfg.runtime == "central") and (cfg.default_model or cfg.central_ai_model):
             if cfg.background_autoload:
                 _app.state.autoload_status = "loading"
                 threading.Thread(target=_do_autoload, name="jarvis-model-autoload", daemon=True).start()
@@ -245,15 +250,23 @@ def create_app(config: Optional[BackendConfig] = None) -> FastAPI:
     @app.get("/api/v1/health")
     def health() -> Dict[str, Any]:
         loaded = service.model_manager.get_loaded_model()
+        ai_ready = loaded is not None
+        if cfg.runtime == "central" and not cfg.central_ai_endpoint:
+            ai_ready = False
         return {
             "ok": True,
             "service": __service_name__,
             "version": __version__,
             "environment": cfg.environment,
+            "gateway_status": "ONLINE",
+            "ai_readiness": "READY" if ai_ready else "MODEL_UNAVAILABLE",
             "autoload_status": app.state.autoload_status,
             "offline_independent": cfg.runtime != "central",
-            "model_loaded": loaded is not None,
+            "model_loaded": ai_ready,
             "loaded_model_id": loaded.model_id if loaded else None,
+            "storage_mode": cfg.storage_mode,
+            "persistent_storage": cfg.storage_persistent,
+            "free_demo_mode": cfg.free_demo_mode,
         }
 
     @app.get("/health")
@@ -261,14 +274,14 @@ def create_app(config: Optional[BackendConfig] = None) -> FastAPI:
         """Honest readiness check for CENTRAL_AI_ENDPOINT consumers (HTTP 200 only when inference worker / model ready)."""
         if cfg.runtime == "central":
             central_rt = service.model_manager._runtimes.get("central")
-            if central_rt:
+            if central_rt and cfg.central_ai_endpoint:
                 avail = central_rt.check_availability()
                 if avail.available:
                     return JSONResponse(
                         status_code=200,
                         content={
                             "ok": True,
-                            "status": "ok",
+                            "status": "READY",
                             "model": central_rt._state.model_id if central_rt.is_loaded() else central_rt.default_model,
                             "version": __version__,
                             "model_loaded": True,
@@ -279,18 +292,33 @@ def create_app(config: Optional[BackendConfig] = None) -> FastAPI:
                     status_code=503,
                     content={
                         "ok": False,
-                        "status": "unavailable",
+                        "code": "MODEL_UNAVAILABLE",
+                        "status": "MODEL_UNAVAILABLE",
+                        "gateway_online": True,
                         "model_loaded": False,
                         "detail": avail.reason or "Central inference worker is unreachable.",
                     },
                 )
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "ok": False,
+                    "code": "MODEL_UNAVAILABLE",
+                    "status": "MODEL_UNAVAILABLE",
+                    "gateway_online": True,
+                    "model_loaded": False,
+                    "detail": "Central AI inference is disabled or no worker is configured. No external cloud AI fallback is used.",
+                },
+            )
         loaded = service.model_manager.get_loaded_model()
         if loaded is None:
             return JSONResponse(
                 status_code=503,
                 content={
                     "ok": False,
-                    "status": "unavailable",
+                    "code": "MODEL_UNAVAILABLE",
+                    "status": "MODEL_UNAVAILABLE",
+                    "gateway_online": True,
                     "model_loaded": False,
                     "autoload_status": app.state.autoload_status,
                     "detail": "No central open-weight or GGUF model is loaded yet.",
@@ -300,7 +328,7 @@ def create_app(config: Optional[BackendConfig] = None) -> FastAPI:
             status_code=200,
             content={
                 "ok": True,
-                "status": "ok",
+                "status": "READY",
                 "model": loaded.model_id,
                 "version": __version__,
                 "model_loaded": True,
@@ -523,8 +551,9 @@ def create_app(config: Optional[BackendConfig] = None) -> FastAPI:
     app.state.task_engine = task_engine
     app.include_router(create_devices_router(task_engine, require_auth))
 
-    memory_db_path = cfg.models_dir.parent / "data" / "jarvis_memory.db"
-    checkpoint_db_path = cfg.models_dir.parent / "data" / "jarvis_checkpoints.db"
+    data_base_dir = cfg.object_storage_dir.parent if cfg.free_demo_mode else (cfg.models_dir.parent / "data")
+    memory_db_path = data_base_dir / "jarvis_memory.db"
+    checkpoint_db_path = data_base_dir / "jarvis_checkpoints.db"
     memory_store = SupportingMemoryStore(memory_db_path)
     checkpoint_store = TaskCheckpointStore(checkpoint_db_path)
     orchestrator = IntelligenceOrchestrator(
@@ -562,6 +591,8 @@ def create_app(config: Optional[BackendConfig] = None) -> FastAPI:
         db_path_or_url=cfg.database_url,
         object_storage_dir=cfg.object_storage_dir,
         admin_emails=cfg.admin_emails,
+        storage_mode=cfg.storage_mode,
+        storage_persistent=cfg.storage_persistent,
     )
     app.state.platform_store = platform_store
     shared_auth_limiter = SlidingWindowRateLimiter(max_requests=30, window_sec=60.0)

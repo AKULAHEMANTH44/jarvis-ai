@@ -1,8 +1,8 @@
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { spawn, ChildProcess } from 'child_process';
-import { desktopAutomationService, BLOCKED_FILE_EXTENSIONS } from './desktopAutomation.js';
+import { spawn, type ChildProcess } from 'child_process';
+import { desktopAutomationService, BLOCKED_FILE_EXTENSIONS } from './desktopAutomation.ts';
 
 export interface ProjectTreeNode {
   name: string;

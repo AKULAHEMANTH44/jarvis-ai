@@ -163,6 +163,7 @@ def create_platform_router(
             "ok": True,
             "service": "jarvis-platform",
             "db_backend": store.db_backend,
+            "storage": store.get_storage_notice(),
             "migrations_count": len(store.get_applied_migrations()),
         }
 
@@ -173,13 +174,19 @@ def create_platform_router(
         model_ready = bool(loaded)
         return {
             "ok": True,
-            "platform_mode": "CENTRAL_ONLINE",
+            "platform_mode": "FREE_DEMO" if store.storage_mode == "FREE_DEMO" else "CENTRAL_ONLINE",
             "central_model": {
-                "status": "READY" if model_ready else "UNAVAILABLE",
-                "model_id": loaded.get("model_id") if loaded else os.getenv("CENTRAL_AI_MODEL", "central-gguf"),
-                "runtime": loaded.get("runtime_name") if loaded else status.get("active_runtime"),
+                "status": "READY" if model_ready else "MODEL_UNAVAILABLE",
+                "model_id": loaded.get("model_id") if loaded else os.getenv("CENTRAL_AI_MODEL", "unassigned"),
+                "runtime": loaded.get("runtime_name") if loaded else status.get("configured_runtime"),
                 "inference_mode": "CENTRAL_SELF_HOSTED",
+                "detail": (
+                    f"Central model '{loaded.get('model_id')}' is online."
+                    if model_ready
+                    else "AI inference model is disabled on the free gateway (no connected inference worker). No external cloud AI fallback is used."
+                ),
             },
+            "storage": store.get_storage_notice(),
             "device_pairing_required_for_web": False,
         }
 
@@ -188,7 +195,11 @@ def create_platform_router(
         client_ip = request.client.host if request.client else "unknown"
         try:
             a_limit.check(f"reg:{client_ip}")
-            return {"ok": True, **store.register_user(body.email, body.password, body.display_name, body.device_label)}
+            return {
+                "ok": True,
+                "storage": store.get_storage_notice(),
+                **store.register_user(body.email, body.password, body.display_name, body.device_label),
+            }
         except Exception as exc:
             _raise_http(exc)
 
@@ -284,8 +295,8 @@ def create_platform_router(
             raise HTTPException(
                 status_code=503,
                 detail={
-                    "code": "CENTRAL_MODEL_UNAVAILABLE",
-                    "message": "The central JARVIS model is not currently loaded or online.",
+                    "code": "MODEL_UNAVAILABLE",
+                    "message": "Central AI inference is unavailable: no open-weight model or inference worker is connected.",
                 },
             )
 
@@ -341,7 +352,7 @@ def create_platform_router(
                 importance=body.importance,
                 replace_existing=body.replace_existing,
             )
-            return {"ok": True, **res}
+            return {"ok": True, "storage": store.get_storage_notice(), **res}
         except Exception as exc:
             _raise_http(exc)
 

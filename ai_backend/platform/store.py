@@ -229,6 +229,8 @@ class TenantPlatformStore:
         object_storage_dir: str | Path = "./data/object_storage",
         session_ttl_sec: int = 86400,
         admin_emails: Optional[List[str]] = None,
+        storage_mode: str = "local_disk",
+        storage_persistent: bool = True,
     ) -> None:
         self.db_url = str(db_path_or_url)
         self.db_backend = (
@@ -236,6 +238,8 @@ class TenantPlatformStore:
             if self.db_url.startswith(("postgresql://", "postgres://"))
             else "sqlite"
         )
+        self.storage_mode = storage_mode
+        self.storage_persistent = bool(storage_persistent)
         self.db_path = _resolve_sqlite_path(db_path_or_url)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.storage = UserObjectStorage(object_storage_dir)
@@ -391,6 +395,21 @@ class TenantPlatformStore:
             rows = conn.execute("SELECT migration_id FROM schema_migrations ORDER BY migration_id").fetchall()
         return [r["migration_id"] for r in rows]
 
+    def get_storage_notice(self) -> Dict[str, Any]:
+        is_demo = self.storage_mode == "FREE_DEMO" or not self.storage_persistent
+        return {
+            "storage_mode": self.storage_mode,
+            "persistent": self.storage_persistent,
+            "ephemeral": is_demo,
+            "long_term_memory_available": self.storage_persistent,
+            "permanent_file_storage_available": self.storage_persistent,
+            "warning": (
+                "FREE_DEMO ephemeral storage active: accounts, conversations, memories, tasks, and generated files are temporary and will disappear on restart, redeploy, or Render free-tier spin-down."
+                if is_demo
+                else None
+            ),
+        }
+
     def get_admin_summary(self) -> Dict[str, Any]:
         with self._lock, self._connect() as conn:
             users_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
@@ -403,6 +422,8 @@ class TenantPlatformStore:
             devices_count = conn.execute("SELECT COUNT(*) FROM user_devices WHERE revoked = 0").fetchone()[0]
         return {
             "db_backend": self.db_backend,
+            "storage_mode": self.storage_mode,
+            "persistent": self.storage_persistent,
             "migrations": self.get_applied_migrations(),
             "users_count": users_count,
             "active_sessions_count": active_sessions,

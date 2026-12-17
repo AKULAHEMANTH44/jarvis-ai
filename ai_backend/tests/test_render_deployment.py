@@ -139,13 +139,21 @@ class RenderDeploymentConfigAndSecurityTests(unittest.TestCase):
         reqs = (REPO_ROOT / "ai_backend" / "requirements-render.txt").read_text(encoding="utf-8")
         contract = (REPO_ROOT / "ai_backend" / "API_CONTRACT_V1.md").read_text(encoding="utf-8")
 
+        self.assertIn("name: jarvis-ai", render_yaml)
+        self.assertIn("plan: free", render_yaml)
         self.assertIn("rootDir: .", render_yaml)
         self.assertIn("healthCheckPath: /api/ai/health", render_yaml)
         self.assertIn("ai_backend.app:app --host 0.0.0.0 --port $PORT --workers 1", render_yaml)
         self.assertIn("ai_backend/requirements-render.txt", render_yaml)
+        self.assertIn("FREE_DEMO", render_yaml)
+        self.assertNotIn("\n    disk:", render_yaml)
+        self.assertNotIn("/var/data", render_yaml)
 
         self.assertIn("ai_backend.app:app --host 0.0.0.0 --port ${PORT:-10000}", dockerfile)
         self.assertIn("USER jarvis", dockerfile)
+        self.assertIn("JARVIS_STORAGE_MODE=FREE_DEMO", dockerfile)
+        self.assertNotIn("/var/data", dockerfile)
+
         self.assertIn("fastapi", reqs)
         self.assertIn("psycopg[binary]", reqs)
         self.assertNotIn("\nllama-cpp-python", reqs)
@@ -184,10 +192,14 @@ class RenderDeploymentConfigAndSecurityTests(unittest.TestCase):
                 self.assertEqual(r_health.status_code, 200)
                 self.assertEqual(r_health.headers.get("x-content-type-options"), "nosniff")
                 self.assertFalse(r_health.json()["model_loaded"])
+                self.assertEqual(r_health.json()["gateway_status"], "ONLINE")
+                self.assertEqual(r_health.json()["ai_readiness"], "MODEL_UNAVAILABLE")
 
-                # Honest central readiness endpoint returns 503 when no model loaded
+                # Honest central readiness endpoint returns 503 MODEL_UNAVAILABLE when no model loaded
                 r_central = client.get("/health", headers={"x-forwarded-proto": "https"})
                 self.assertEqual(r_central.status_code, 503)
+                self.assertEqual(r_central.json()["status"], "MODEL_UNAVAILABLE")
+                self.assertTrue(r_central.json()["gateway_online"])
 
                 # Plain HTTP rejected on non-health routes when require_https=True
                 r_http = client.get("/api/ai/status", headers={"x-forwarded-proto": "http"})
@@ -283,6 +295,48 @@ class RenderDeploymentConfigAndSecurityTests(unittest.TestCase):
                 mm.unload_model()
             finally:
                 central_rt.check_availability = orig_check
+
+    def test_free_demo_storage_mode_activation_and_honest_warning(self) -> None:
+        old_env = os.environ.copy()
+        try:
+            os.environ["JARVIS_ENV"] = "production"
+            os.environ["JARVIS_AI_RUNTIME"] = "central"
+            os.environ.pop("DATABASE_URL", None)
+            os.environ.pop("OBJECT_STORAGE_DIR", None)
+            os.environ.pop("JARVIS_STORAGE_MODE", None)
+            os.environ.pop("CENTRAL_AI_ENDPOINT", None)
+            os.environ.pop("JARVIS_INFERENCE_WORKER_ENDPOINT", None)
+
+            cfg = BackendConfig.from_env()
+            self.assertTrue(cfg.free_demo_mode)
+            self.assertEqual(cfg.storage_mode, "FREE_DEMO")
+            self.assertFalse(cfg.storage_persistent)
+            self.assertFalse(cfg.autoload_default)
+            self.assertEqual(cfg.central_ai_endpoint, "")
+            self.assertNotIn("/var/data", cfg.database_url)
+            self.assertNotIn("/var/data", str(cfg.object_storage_dir))
+
+            with tempfile.TemporaryDirectory() as tmp:
+                store = TenantPlatformStore(
+                    db_path_or_url=Path(tmp) / "demo.db",
+                    object_storage_dir=Path(tmp) / "demo_storage",
+                    storage_mode=cfg.storage_mode,
+                    storage_persistent=cfg.storage_persistent,
+                )
+                notice = store.get_storage_notice()
+                self.assertEqual(notice["storage_mode"], "FREE_DEMO")
+                self.assertFalse(notice["persistent"])
+                self.assertTrue(notice["ephemeral"])
+                self.assertFalse(notice["long_term_memory_available"])
+                self.assertFalse(notice["permanent_file_storage_available"])
+                self.assertIn("ephemeral", str(notice["warning"]).lower())
+
+                summary = store.get_admin_summary()
+                self.assertEqual(summary["storage_mode"], "FREE_DEMO")
+                self.assertFalse(summary["persistent"])
+        finally:
+            os.environ.clear()
+            os.environ.update(old_env)
 
 
 if __name__ == "__main__":

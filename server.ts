@@ -3,8 +3,8 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-import { apiRouter } from './server/routes.js';
-import { loadServerPlatformConfig } from './server/config.js';
+import { apiRouter } from './server/routes.ts';
+import { loadServerPlatformConfig } from './server/config.ts';
 
 // Load environment variables from .env if present
 dotenv.config();

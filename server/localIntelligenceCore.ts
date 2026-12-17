@@ -1,9 +1,9 @@
-import {
+import type {
   ChatMessage,
   InferenceSource,
   MultimodalAttachmentPayload,
   ProviderStatusDetail
-} from './types.js';
+} from './types.ts';
 
 export const LOCAL_CORE_MODEL_ID = 'jarvis-local-core-deterministic-v1';
 const DEFAULT_LOCAL_LLM_TIMEOUT_MS = 15000;

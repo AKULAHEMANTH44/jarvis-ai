@@ -8,15 +8,15 @@
  * - Zero leakage of CENTRAL_AI_ENDPOINT or internal secrets to clients
  */
 
-import { Router, Request, Response, NextFunction } from 'express';
-import { centralGateway, CentralAIGateway } from './centralGateway.js';
-import { loadServerPlatformConfig } from './config.js';
-import { generatePlatformDocument } from './documentGenerator.js';
+import { Router, type Request, type Response, type NextFunction } from 'express';
+import { centralGateway, type CentralAIGateway } from './centralGateway.ts';
+import { loadServerPlatformConfig } from './config.ts';
+import { generatePlatformDocument } from './documentGenerator.ts';
 import {
   PlatformHttpError,
   PlatformStore,
   SlidingWindowRateLimiter
-} from './platformStore.js';
+} from './platformStore.ts';
 
 export interface PlatformRouterDeps {
   store?: PlatformStore;
@@ -89,12 +89,25 @@ export function createPlatformRouter(deps: PlatformRouterDeps = {}): Router {
 
   const requireAuth = (req: Request) => store.authenticateBearerHeader(req.headers.authorization);
 
+  const getStorageNotice = () => ({
+    storageMode: cfg.storageMode,
+    persistent: cfg.storagePersistent,
+    ephemeral: !cfg.storagePersistent,
+    longTermMemoryAvailable: cfg.storagePersistent,
+    permanentFileStorageAvailable: cfg.storagePersistent,
+    warning: !cfg.storagePersistent
+      ? 'FREE_DEMO temporary storage active: accounts, conversations, memories, and generated files are ephemeral and may disappear on restart, redeploy, or spin-down.'
+      : null
+  });
+
   // Public honest health/status endpoint — NEVER returns private CENTRAL_AI_ENDPOINT URL or secrets
   router.get('/status', async (_req: Request, res: Response) => {
     const health = await gateway.probeHealth();
+    const storage = getStorageNotice();
     res.json({
       ok: true,
-      platformMode: 'CENTRAL_ONLINE',
+      platformMode: cfg.freeDemoMode ? 'FREE_DEMO' : 'CENTRAL_ONLINE',
+      aiReadiness: health.status === 'READY' ? 'READY' : 'MODEL_UNAVAILABLE',
       centralModel: {
         status: health.status,
         modelId: health.model,
@@ -102,6 +115,7 @@ export function createPlatformRouter(deps: PlatformRouterDeps = {}): Router {
         detail: health.detail,
         checkedAt: health.checkedAt
       },
+      storage,
       devicePairingRequiredForWeb: false,
       localInstallationRequired: false
     });
@@ -112,7 +126,7 @@ export function createPlatformRouter(deps: PlatformRouterDeps = {}): Router {
       authLimiter.check(`reg:${req.ip || 'local'}`);
       const { email, password, displayName, deviceLabel } = req.body || {};
       const result = store.registerUser(email, password, displayName, deviceLabel);
-      res.status(201).json({ ok: true, ...result });
+      res.status(201).json({ ok: true, ...result, storage: getStorageNotice() });
     } catch (err) {
       handleError(res, err);
     }
@@ -269,7 +283,7 @@ export function createPlatformRouter(deps: PlatformRouterDeps = {}): Router {
       if (health.status !== 'READY') {
         res.status(503).json({
           ok: false,
-          code: 'CENTRAL_MODEL_UNAVAILABLE',
+          code: 'MODEL_UNAVAILABLE',
           error: health.detail,
           centralModel: { status: health.status, modelId: health.model }
         });
@@ -360,7 +374,7 @@ export function createPlatformRouter(deps: PlatformRouterDeps = {}): Router {
     try {
       const auth = requireAuth(req);
       const result = store.addMemory(auth.userId, req.body || {});
-      res.status(result.created ? 201 : 200).json({ ok: true, ...result });
+      res.status(result.created ? 201 : 200).json({ ok: true, ...result, storage: getStorageNotice() });
     } catch (err) {
       handleError(res, err);
     }
@@ -469,7 +483,7 @@ export function createPlatformRouter(deps: PlatformRouterDeps = {}): Router {
         content: generated.buffer,
         engineUsed: generated.engineUsed
       });
-      res.status(201).json({ ok: true, file: meta });
+      res.status(201).json({ ok: true, file: meta, storage: getStorageNotice() });
     } catch (err) {
       handleError(res, err);
     }

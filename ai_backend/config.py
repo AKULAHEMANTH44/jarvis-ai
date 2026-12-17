@@ -8,6 +8,7 @@ No external cloud AI API keys or endpoints are used or accepted.
 from __future__ import annotations
 
 import os
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Literal
@@ -134,6 +135,9 @@ class BackendConfig:
     redis_url: str = ""
     object_storage_dir: Path = field(default_factory=lambda: (Path(__file__).resolve().parent / "data" / "object_storage"))
     public_app_url: str = "http://localhost:3000"
+    free_demo_mode: bool = False
+    storage_mode: str = "local_disk"
+    storage_persistent: bool = True
 
     # Memory safety margin before loading a GGUF file
     min_free_ram_mb: int = 1024
@@ -208,12 +212,51 @@ class BackendConfig:
         raw_admins = os.getenv("JARVIS_ADMIN_EMAILS", "").strip()
         admin_emails = [e.strip().lower() for e in raw_admins.split(",") if e.strip()]
 
+        raw_storage_mode = os.getenv("JARVIS_STORAGE_MODE", "").strip().upper()
+        explicit_free_demo = _env_bool("JARVIS_FREE_DEMO", False) or raw_storage_mode == "FREE_DEMO"
+        raw_db_url = os.getenv("DATABASE_URL", "").strip()
+        is_pg = raw_db_url.startswith(("postgresql://", "postgres://"))
+        var_data_mounted = os.path.isdir("/var/data") and os.access("/var/data", os.W_OK)
+
+        if explicit_free_demo or (environment == "production" and not is_pg and not var_data_mounted):
+            free_demo_mode = True
+            storage_mode = "FREE_DEMO"
+            storage_persistent = False
+        elif is_pg:
+            free_demo_mode = False
+            storage_mode = "postgresql"
+            storage_persistent = True
+        elif var_data_mounted and raw_db_url.startswith("sqlite:////var/data"):
+            free_demo_mode = False
+            storage_mode = "persistent_disk"
+            storage_persistent = True
+        else:
+            free_demo_mode = False
+            storage_mode = "local_disk"
+            storage_persistent = environment != "production"
+
+        demo_root = Path(tempfile.gettempdir()) / "jarvis_free_demo"
         raw_storage_dir = os.getenv("OBJECT_STORAGE_DIR", "").strip()
-        storage_dir = (
-            Path(raw_storage_dir).expanduser().resolve()
-            if raw_storage_dir
-            else (root / "data" / "object_storage").resolve()
-        )
+        if free_demo_mode and (not raw_storage_dir or raw_storage_dir.startswith("/var/data")):
+            storage_dir = (demo_root / "object_storage").resolve()
+        else:
+            storage_dir = (
+                Path(raw_storage_dir).expanduser().resolve()
+                if raw_storage_dir
+                else (root / "data" / "object_storage").resolve()
+            )
+
+        if not raw_db_url:
+            resolved_db_url = (
+                f"sqlite:///{(demo_root / 'jarvis_platform.db').resolve()}"
+                if free_demo_mode
+                else "sqlite://./ai_backend/data/jarvis_platform.db"
+            )
+        elif free_demo_mode and "/var/data" in raw_db_url:
+            resolved_db_url = f"sqlite:///{(demo_root / 'jarvis_platform.db').resolve()}"
+        else:
+            resolved_db_url = raw_db_url
+
         central_endpoint = (
             os.getenv("JARVIS_INFERENCE_WORKER_ENDPOINT", "").strip()
             or os.getenv("CENTRAL_AI_ENDPOINT", "").strip()
@@ -261,10 +304,13 @@ class BackendConfig:
             central_ai_auth_token=os.getenv("CENTRAL_AI_AUTH_TOKEN", "").strip(),
             central_ai_timeout_sec=round(central_timeout_ms / 1000.0, 1),
             central_ai_max_concurrent=_env_int("CENTRAL_AI_MAX_CONCURRENT", 4, 1, 64),
-            database_url=os.getenv("DATABASE_URL", "sqlite://./ai_backend/data/jarvis_platform.db").strip(),
+            database_url=resolved_db_url,
             redis_url=os.getenv("REDIS_URL", "").strip(),
             object_storage_dir=storage_dir,
             public_app_url=raw_public or "http://localhost:3000",
+            free_demo_mode=free_demo_mode,
+            storage_mode=storage_mode,
+            storage_persistent=storage_persistent,
             min_free_ram_mb=_env_int("JARVIS_MIN_FREE_RAM_MB", 1024, 128, 8192),
             allowed_origins=merged_origins,
             auth_token=os.getenv("JARVIS_AI_AUTH_TOKEN", "").strip(),

@@ -1,4 +1,4 @@
-# JARVIS Central FastAPI Backend — Production Render Container Image
+# JARVIS Central FastAPI Backend — Render Free-Tier Compatible Container Image
 # Builds from repository root (.) using slim production Python dependencies.
 FROM python:3.11-slim
 
@@ -8,18 +8,20 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     JARVIS_ENV=production \
     JARVIS_AI_HOST=0.0.0.0 \
     JARVIS_AI_RUNTIME=central \
-    JARVIS_BACKGROUND_AUTOLOAD=true \
+    JARVIS_STORAGE_MODE=FREE_DEMO \
+    JARVIS_AUTOLOAD_MODEL=false \
+    JARVIS_BACKGROUND_AUTOLOAD=false \
     JARVIS_REQUIRE_HTTPS=true \
-    DATABASE_URL=sqlite:////var/data/jarvis_platform.db \
-    OBJECT_STORAGE_DIR=/var/data/object_storage \
-    JARVIS_MODELS_DIR=/var/data/models
+    DATABASE_URL=sqlite:////tmp/jarvis_free_demo/jarvis_platform.db \
+    OBJECT_STORAGE_DIR=/tmp/jarvis_free_demo/object_storage \
+    JARVIS_MODELS_DIR=/tmp/jarvis_free_demo/models
 
 WORKDIR /app
 
-# Create non-root runtime user and persistent mount directory
+# Create non-root runtime user and ephemeral demo directory (override via DATABASE_URL for managed Postgres)
 RUN groupadd --system jarvis && useradd --system --gid jarvis --create-home jarvis \
-    && mkdir -p /var/data/object_storage /var/data/models \
-    && chown -R jarvis:jarvis /app /var/data
+    && mkdir -p /tmp/jarvis_free_demo/object_storage /tmp/jarvis_free_demo/models \
+    && chown -R jarvis:jarvis /app /tmp/jarvis_free_demo
 
 COPY ai_backend/requirements-render.txt /app/ai_backend/requirements-render.txt
 RUN python -m pip install --upgrade pip \

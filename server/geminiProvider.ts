@@ -1,5 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
-import { ChatMessage, MultimodalAttachmentPayload, ProviderStatusDetail } from './types.js';
+import type { ChatMessage, MultimodalAttachmentPayload, ProviderStatusDetail } from './types.ts';
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
 

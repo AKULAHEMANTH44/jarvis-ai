@@ -312,6 +312,17 @@ export const UniversalPlatformWorkspace: React.FC<UniversalPlatformWorkspaceProp
     centralStatus === 'READY'
       ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-200'
       : 'border-amber-500/40 bg-amber-950/30 text-amber-200';
+  const storageMode =
+    platformStatus?.storage?.storageMode ||
+    platformStatus?.storage?.storage_mode ||
+    (platformStatus?.platformMode === 'FREE_DEMO' ? 'FREE_DEMO' : undefined);
+  const isEphemeralDemoStorage =
+    Boolean(platformStatus?.storage?.ephemeral) ||
+    platformStatus?.storage?.persistent === false ||
+    storageMode === 'FREE_DEMO';
+  const storageWarning =
+    platformStatus?.storage?.warning ||
+    'FREE_DEMO temporary storage mode active: accounts, memories, and uploaded/generated files are ephemeral and may disappear on restart, redeploy, or spin-down.';
 
   return (
     <div className="w-full h-full flex flex-col bg-[#02060c] text-slate-100 overflow-hidden select-text">
@@ -384,6 +395,15 @@ export const UniversalPlatformWorkspace: React.FC<UniversalPlatformWorkspaceProp
 
         {/* Scrollable Content Region (pb-20 on mobile to clear 56px bottom nav) */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 pb-20 md:pb-6 space-y-6">
+          {isEphemeralDemoStorage && (
+            <div
+              role="status"
+              className="rounded-xl border border-amber-500/45 bg-amber-950/35 px-4 py-3 text-xs font-mono text-amber-200 max-w-6xl"
+            >
+              <span className="font-bold text-amber-100">FREE_DEMO STORAGE NOTICE:</span> {storageWarning}
+            </div>
+          )}
+
           {section === 'OVERVIEW' && (
             <div className="space-y-6 max-w-6xl">
               <div className={`rounded-xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${statusStyle}`}>

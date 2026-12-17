@@ -1,7 +1,7 @@
-import { geminiProvider } from './geminiProvider.js';
-import { groqProvider } from './groqProvider.js';
-import { localIntelligenceCore } from './localIntelligenceCore.js';
-import {
+import { geminiProvider } from './geminiProvider.ts';
+import { groqProvider } from './groqProvider.ts';
+import { localIntelligenceCore } from './localIntelligenceCore.ts';
+import type {
   BackendLLMStatusResponse,
   BackendProviderId,
   InferenceSource,
@@ -10,9 +10,9 @@ import {
   LLMMode,
   LLMStreamEvent,
   MultimodalAttachmentPayload
-} from './types.js';
+} from './types.ts';
 
-export const SUPPORTED_LLM_MODES: ReadonlySet<LLMMode> = new Set([
+export const SUPPORTED_LLM_MODES: ReadonlySet<LLMMode> = new Set<LLMMode>([
   'LOCAL_ONLY',
   'LOCAL_HYBRID',
   'AUTO',
